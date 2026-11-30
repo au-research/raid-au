@@ -72,11 +72,11 @@ The `organisation` section names the organisation that runs the service. It is a
 
 | Field | Used for |
 |---|---|
-| `name` | The Privacy page ("the privacy policy of {name}") and the Usage Terms page. |
-| `url` | The About page adds a link labelled with `name`. It needs both `name` and `url`. |
-| `privacyPolicyUrl` | The "privacy policy" link on the Privacy page. |
-| `termsUrl` | The "Terms & conditions" link on the Usage Terms page. |
-| `dataDeletionDays` | The Privacy page says deletion happens "within N days". Without it, the page promises no timeframe. Set it only to a period the organisation commits to. |
+| `organisation.name` | The Privacy page ("the privacy policy of {name}") and the Usage Terms page. |
+| `organisation.url` | The About page adds a link labelled with `name`. It needs both `name` and `url`. |
+| `organisation.privacyPolicyUrl` | The "privacy policy" link on the Privacy page. |
+| `organisation.termsUrl` | The "Terms & conditions" link on the Usage Terms page. |
+| `organisation.dataDeletionDays` | The Privacy page says deletion happens "within N days". Without it, the page promises no timeframe. Set it only to a period the organisation commits to. |
 
 Links must be `https` addresses. A wrong value is ignored and named in the amber warning banner.
 
@@ -116,15 +116,44 @@ These sit at the top level of `app-config.json`, after the services and `app` se
 
 | Field | Values | Notes |
 |-------|--------|-------|
-| `theme` | MUI palette, typography, shape and mode | `palette.primary`, `secondary`, `background`, `error`, `warning`, `info`, `success`, `text`; `typography.fontFamily`, `fontSize`; `shape.borderRadius`; `mode` |
+| `theme` | MUI palette, typography, shape and mode | See [Theme fields](#theme-fields). Any field you leave out keeps its neutral value. |
 | `header.title` | text | Shown beside the logo |
-| `header.logo` | `light`, `dark`, `alt`, `height` | `light` shows in light mode, `dark` in dark mode |
+| `header.logo.light` | image path | The logo shown in light mode. Neutral default `/raid-logo-light.svg` |
+| `header.logo.dark` | image path | The logo shown in dark mode. Neutral default `/raid-logo-dark.svg` |
+| `header.logo.alt` | text | The logo's alternative text. Neutral default `RAiD` |
+| `header.logo.height` | number | The logo height in pixels. Neutral default `40` |
 | `header.navLinks` | list of `{ "label", "path" }` | Shown after Home and Your RAiDs. There are no default links. |
 | `header.menu` | `none` or `ardc` | `ardc` mounts the ARDC mega menu and loads its script. `none` loads no script. |
 | `footer.variant` | `generic` or `ardc` | `ardc` uses the ARDC footer component and loads its script. `generic` is a simple footer that shows the links below, the `supportEmail` address and, if set, the `contactEmail` address. It loads no script. |
 | `footer.links` | list of `{ "label", "path" }` | Optional. A link flagged `"contact": true` is not listed in the footer, and it no longer sets the helpdesk address. Remove such links and use `supportEmail`. |
 
 Every link needs a `label`, and its `path` must be an `https` or `mailto` address. A link that fails this is dropped and named in the warning banner. Web links open in a new tab.
+
+### Theme fields
+
+All optional. Colours are CSS colours such as `#4183CE`. Each colour in the palette also accepts `light`, `dark` and `contrastText` beside `main`.
+
+| Field | Default (neutral) | What it sets |
+|-------|-------------------|--------------|
+| `theme.palette.primary.main` | `#4183CE` | Main accent: buttons, links, the active state |
+| `theme.palette.secondary.main` | `#DC8333` | Secondary accent |
+| `theme.palette.background.default` | `#c6d9f0` | Page background in light mode |
+| `theme.palette.background.dark` | `#1b3e60` | Page background in dark mode |
+| `theme.palette.background.paper` | `#ffffff` | Cards and other raised surfaces |
+| `theme.palette.error.main` | `#d32f2f` | Errors |
+| `theme.palette.warning.main` | `#f57c00` | Warnings |
+| `theme.palette.info.main` | `#1976d2` | Information |
+| `theme.palette.success.main` | `#2e7d32` | Success |
+| `theme.palette.text.primary` | `#000000` | Main text |
+| `theme.palette.text.secondary` | `#555555` | Secondary text |
+| `theme.typography.fontFamily` | `Figtree, sans-serif` | Font. Figtree is bundled with the app. Any other font must already be available to the browser, because the app does not load it for you |
+| `theme.typography.fontSize` | `14` | Base font size in pixels |
+| `theme.shape.borderRadius` | `8` | Corner radius of cards, buttons and fields |
+| `theme.mode` | `light` | `light` or `dark` |
+
+### The landing pages
+
+The landing pages are a separate app (`raid-agency-app-static`), configured by its own `app-config.json`. Its header and footer are ARDC's web components, they are read when the site is built, and a provider other than ARDC should switch them off. See [Landing page branding](../raid-agency-app-static/DOCUMENTATION.md#landing-page-branding-header-and-footer). Until RAID-1036 lands, the interim workaround is to set `header.topBar.show` and `footer.show` to `false` in that file and rebuild the site.
 
 ### Where the branding lives
 
@@ -141,6 +170,36 @@ Earlier releases read branding from a `branding` wrapper (`branding.header`, `br
 5. Add `supportEmail` if it is missing. The app does not start without it.
 6. Add an `organisation` section if the agency wants its name and policy links on the About, Privacy and Usage Terms pages, and remove any footer link flagged `"contact": true`.
 7. Check that the realm's login theme is the one you expect, then deploy the file and reload the page.
+
+### Who supplies what
+
+ARDC is one provider. It uses the same mechanism as any other: its branding is a login theme in its Keycloak realm plus sections in its own external `app-config.json`. The shipped app and the neutral `raid-custom` theme name no provider.
+
+Each provider is responsible for its own branding content: its logo, colours, title, links, policy addresses and login page wording. ARDC does not create or maintain another provider's branding. A provider supplies:
+
+- **A Keycloak login theme** for its realm, or uses the neutral `raid-custom` theme with realm overrides. See [branding-customisation.md](../../../iam/doc/branding-customisation.md) and [login-page-configuration.md](../../../iam/doc/login-page-configuration.md). *Whether every provider must supply its own theme is awaiting confirmation from Matthias Liffers (RAID-1069).*
+- **The branding sections** of its `app-config.json`, when its theme is a custom one.
+- **The `organisation` section** and the helpdesk and contact addresses. These are two different addresses: `supportEmail` (required, the helpdesk) and `contactEmail` (optional, a general contact).
+
+### Contributing a provider profile
+
+A provider that wants its own profile in this repository contributes it by pull request (decision 2026-11-16, Matthias Liffers). A profile is the provider's login theme under `iam/themes/<name>/` and an example config under `raid-agency-app/app-config-examples/`. A pull request has to pass CI, including the checks that keep the theme's templates and message keys in step and keep ARDC wording out of the neutral defaults.
+
+*Proposed, not yet decided: ARDC reviews a profile for safety and fit with the interface, not for its content.*
+
+### Settings that are not read
+
+These may appear in older files or templates. Editing them changes nothing, so do not edit them expecting a change.
+
+| Setting | Status |
+|---------|--------|
+| `branding` (the old wrapper) and everything inside it, including `branding.default` and `branding.content` | No longer read. The app shows a banner naming it. Move its `theme`, `header` and `footer` to the top level. |
+| `header.logo.src` | Replaced by `header.logo.light` and `header.logo.dark`. |
+| `footer.main`, `footer.copyright`, `footer.showSocialLinks`, `footer.socialLinks` | No longer read. |
+| `contact: true` on a footer link | No longer sets the helpdesk address. The link is also left out of the footer. Use `supportEmail` and `contactEmail`. |
+| `VITE_*` environment variables | Not read by the app. The only `import.meta.env` value it uses is the build mode. All config comes from `app-config.json`. |
+
+The landing pages have their own list of unread settings. See the [landing page documentation](../raid-agency-app-static/DOCUMENTATION.md#landing-page-branding-header-and-footer).
 
 ---
 

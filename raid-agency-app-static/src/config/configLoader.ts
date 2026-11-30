@@ -4,10 +4,11 @@
  * Reads public/app-config.json and deep-merges it with defaultConfig.
  * If the file is absent the site renders with default (no branding).
  *
- * The same file is served at /app-config.json by nginx, so agencies can
- * swap it on S3 / via a volume mount without rebuilding the Docker image
- * (branding + analytics update immediately; static HTML that bakes in
- * raidEnv or siteUrl still requires a rebuild).
+ * The same file is served at /app-config.json by nginx, but only the Google
+ * Analytics ids are read from it again in the browser. Everything else,
+ * including the header and footer branding, is read here at build time and
+ * baked into the static HTML, so changing the served file does not change it
+ * and a rebuild is needed.
  *
  * Usage in .astro components:
  *   import { getSiteConfig } from "@/config";

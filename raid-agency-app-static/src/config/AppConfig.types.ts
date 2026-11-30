@@ -4,9 +4,10 @@
  * Loaded from public/app-config.json at build time.
  * Non-secret values only; secrets are always environment variables.
  *
- * The header/footer branding section is also served as /app-config.json
- * so nginx can proxy it from an external source (APP_CONFIG_URL) without
- * a rebuild — useful for Docker / Kubernetes / S3 deployments.
+ * nginx also serves the file as /app-config.json (and can proxy it from
+ * APP_CONFIG_URL), but only the Google Analytics ids are read from it at
+ * runtime. The header and footer branding is read at build time, so changing
+ * it needs a rebuild.
  */
 
 export interface LogoConfig {
