@@ -227,10 +227,12 @@ Decided 2026-10-27 (RAID-1005).
   about reaching the RAiD API. ORCID writes are still not retried in the
   background (see "How writes behave"): a failed write is recorded on its
   entry and the next save tries again.
-* **Typed iD differs from the signed-in iD:** `GET /contributors/status`
-  for the typed iD returns AUTHENTICATED with `authenticatedId` set to the
-  iD the researcher signed in as, so the RAiD API can replace it (RAID-976).
-  The updater never marks the typed iD itself as authenticated.
+* **Typed iD differs from the signed-in iD:** the updater replaces the
+  typed iD with the signed-in one on the invitation's RAiD (see "Open
+  questions"), then pushes the signed-in iD's status and syncs the RAiD to
+  ORCID. `GET /contributors/status` for the typed iD still returns
+  AUTHENTICATED with `authenticatedId` set to the signed-in iD. The updater
+  never marks the typed iD itself as authenticated.
 
 ## Other defaults
 
@@ -299,6 +301,17 @@ Decided 2026-10-27 (RAID-1005).
   * Other RAiDs naming the typed iD are not touched. The typed iD may belong
     to someone else, and a minter must not be able to change RAiDs they
     can't edit by inviting an iD with their own email address.
+  * The replacement is background work (RAID-1085), queued in the same
+    transaction that records the sign-in and keyed by the invitation, so the
+    log names the invitation and RAiD but never an iD. A 412 is retried
+    straight away up to three times; after that, or when the API can't be
+    reached, the work item backs off like any other. A 400 is not retried:
+    it is logged as a warning with the RAiD handle and counted in the
+    `orcid.updater.id.replacements` metric (tag `outcome`). Whatever the
+    outcome, the signed-in iD's status is then pushed and the RAiD synced,
+    since after a rejection the RAiD already names that iD. The status
+    waits for the replacement because the RAiD API has no contributor with
+    the signed-in iD until a RAiD names it.
 * Resolved 2026-10-26 (RAID-1003): the updater requests
   `/read-limited /activities/update`. ORCID's affiliations tutorial says
   editing memberships needs `/activities/update` and that `/read-limited`

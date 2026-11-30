@@ -20,6 +20,7 @@ import au.org.raid.orcidupdater.work.WorkRepository;
 import au.org.raid.orcidupdater.work.WorkRepository.Kind;
 import au.org.raid.orcidupdater.work.WorkRepository.WorkItem;
 import com.fasterxml.jackson.databind.JsonNode;
+import org.mockito.ArgumentCaptor;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -157,10 +158,12 @@ class WorkQueueIntTest {
                 null, "/read-limited /activities/update", Instant.now());
     }
 
-    private void invite(final String orcidId, final Instant expiresAt) {
-        invitationRepository.insert(UUID.randomUUID(), UUID.randomUUID().toString().getBytes(), orcidId,
+    private UUID invite(final String orcidId, final Instant expiresAt) {
+        final var id = UUID.randomUUID();
+        invitationRepository.insert(id, UUID.randomUUID().toString().getBytes(), orcidId,
                 new RaidSummary(HANDLE, "Coral reef resilience", "Reef Research Institute", List.of(orcidId)),
                 expiresAt.minus(Duration.ofDays(14)), expiresAt);
+        return id;
     }
 
     private static JsonNode raid(final String accessType) throws Exception {
@@ -304,6 +307,47 @@ class WorkQueueIntTest {
             processor.processDue();
 
             verify(raidServiceClient).updateContributorStatus(ID, ContributorStatus.UNAUTHENTICATED);
+        }
+
+        @Test
+        @DisplayName("Signed in as a different iD: the typed iD is replaced on the RAiD, then the new iD's "
+                + "status pushed and the RAiD synced")
+        void idReplaced() throws Exception {
+            final var signedIn = "https://orcid.org/0000-0001-5109-3700";
+            final var invitation = invite(ID, Instant.now().plus(Duration.ofDays(1)));
+            assertThat(invitationRepository.markUsed(invitation, signedIn, Instant.now())).isTrue();
+            authenticate(signedIn);
+            when(raidServiceClient.findRaidForUpdate(HANDLE))
+                    .thenReturn(Optional.of(new RaidServiceClient.VersionedRaid(raid(OPEN), "\"2\"")));
+            when(raidServiceClient.patchContributors(eq(HANDLE), any(), eq("\"2\"")))
+                    .thenReturn(RaidServiceClient.PatchOutcome.SAVED);
+            when(raidServiceClient.findHandlesByContributor(signedIn)).thenReturn(List.of(HANDLE));
+            workQueue.requestIdReplacement(invitation);
+
+            processor.processDue();
+
+            final var sent = ArgumentCaptor.forClass(JsonNode.class);
+            verify(raidServiceClient).patchContributors(eq(HANDLE), sent.capture(), eq("\"2\""));
+            assertThat(sent.getValue().get(0).path("id").asText()).isEqualTo(signedIn);
+            assertThat(row(Kind.STATUS, signedIn)).isNotNull();
+            assertThat(row(Kind.RAID_SYNC, HANDLE)).isNotNull();
+
+            processor.processDue();
+
+            verify(raidServiceClient).updateContributorStatus(signedIn, ContributorStatus.AUTHENTICATED);
+        }
+
+        @Test
+        @DisplayName("iD replacement for an invitation used as the typed iD: nothing to replace, finished")
+        void nothingToReplace() {
+            final var invitation = invite(ID, Instant.now().plus(Duration.ofDays(1)));
+            invitationRepository.markUsed(invitation, ID, Instant.now());
+            workQueue.requestIdReplacement(invitation);
+
+            processor.processDue();
+
+            verify(raidServiceClient, never()).findRaidForUpdate(any());
+            assertThat(count()).isZero();
         }
 
         @Test

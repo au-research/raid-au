@@ -27,12 +27,14 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -53,8 +55,9 @@ class WorkProcessorTest {
     private final RaidServiceClient raidServiceClient = mock(RaidServiceClient.class);
     private final ContributorStatusService statusService = mock(ContributorStatusService.class);
     private final OrcidWriter orcidWriter = mock(OrcidWriter.class);
+    private final IdReplacementService idReplacementService = mock(IdReplacementService.class);
     private final WorkProcessor processor = new WorkProcessor(workRepository, workQueue, raidServiceClient,
-            statusService, orcidWriter, TestProperties.complete(), Clock.fixed(NOW, ZoneOffset.UTC));
+            statusService, orcidWriter, idReplacementService, TestProperties.complete(), Clock.fixed(NOW, ZoneOffset.UTC));
 
     private static WorkItem status(final int attempts) {
         return new WorkItem(Kind.STATUS, ID, 3, attempts);
@@ -180,6 +183,34 @@ class WorkProcessorTest {
     }
 
     @Nested
+    @DisplayName("iD replacement")
+    class Replacement {
+        private static final UUID INVITATION = UUID.fromString("3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f");
+        private final WorkItem item = new WorkItem(Kind.ID_REPLACEMENT, INVITATION.toString(), 1, 0);
+
+        @Test
+        @DisplayName("Handed to the replacement service with the invitation id, then finished")
+        void replaces() {
+            processor.process(item);
+
+            verify(idReplacementService).replace(INVITATION);
+            verify(workRepository).complete(item);
+        }
+
+        @Test
+        @DisplayName("RAiD API unavailable or the RAiD kept changing: tried again later, named by invitation id")
+        void retried(final CapturedOutput output) {
+            doThrow(new RaidApiUnavailableException("RAiD " + HANDLE + " changed on each of 3 attempts to replace an iD"))
+                    .when(idReplacementService).replace(INVITATION);
+
+            processor.process(item);
+
+            verify(workRepository).recordFailure(eq(item), any(), eq(NOW), eq(NOW.plusSeconds(30)));
+            assertThat(output.getAll()).contains("ID_REPLACEMENT for invitation " + INVITATION + ": attempt 1 failed");
+        }
+    }
+
+    @Nested
     @DisplayName("Failures")
     class Failures {
         @Test
@@ -237,7 +268,7 @@ class WorkProcessorTest {
             final var properties = TestProperties.complete();
             properties.getWork().setMaxAttempts(1000);
             final var patient = new WorkProcessor(workRepository, workQueue, raidServiceClient, statusService,
-                    orcidWriter, properties, Clock.fixed(NOW, ZoneOffset.UTC));
+                    orcidWriter, idReplacementService, properties, Clock.fixed(NOW, ZoneOffset.UTC));
             when(raidServiceClient.findRaid(HANDLE)).thenThrow(new RaidApiUnavailableException("down"));
 
             patient.process(new WorkItem(Kind.RAID_SYNC, HANDLE, 1, 900));

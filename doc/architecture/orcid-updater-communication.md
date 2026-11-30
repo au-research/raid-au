@@ -100,10 +100,15 @@ sequenceDiagram
   `PATCH /raid/{prefix}/{suffix}` accepts it in `If-Match`. If the RAiD has
   been saved since, the API returns 412 and changes nothing, so a client
   that read an older version can't overwrite a newer one. Without
-  `If-Match`, PATCH changes the latest version as before. When ORCID returns
-  a different iD from the one the minter typed, the updater will use this to
-  replace the typed iD on the invitation's RAiD (see the
-  [ADR](../adr/2026-10-23_per-ra-orcid-updater.md)).
+  `If-Match`, PATCH changes the latest version as before.
+- When ORCID returns a different iD from the one the minter typed, the
+  updater first replaces the typed iD on the invitation's RAiD: it reads the
+  RAiD, changes that one contributor and sends the list back with `PATCH`
+  and `If-Match`, reading again after a 412. It then sets the signed-in
+  iD's status and writes the RAiD to ORCID as above. If the RAiD already
+  names the signed-in iD, the API refuses the change (400); the updater
+  logs a warning naming the RAiD and carries on with the status and ORCID
+  write (see the [ADR](../adr/2026-10-23_per-ra-orcid-updater.md)).
 - ORCID sends the researcher back to the app, so each app's
   `<app URL>/orcid/callback` must be registered as a redirect URI on the RA's
   ORCID member client.

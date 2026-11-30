@@ -10,6 +10,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
@@ -49,6 +50,71 @@ public class RaidServiceClient {
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
                 .retrieve()
                 .body(JsonNode.class));
+    }
+
+    /**
+     * The RAiD with the ETag naming its version, for a change sent back with
+     * {@link #patchContributors}.
+     *
+     * @return empty when the API has no RAiD with this handle
+     * @throws RaidApiUnavailableException the API failed, or sent no ETag
+     */
+    public Optional<VersionedRaid> findRaidForUpdate(final String handle) {
+        final var parts = handle.split("/", 2);
+        final var action = "reading " + handle;
+        return call(action, token -> {
+            final var response = restClient.get()
+                    .uri("/raid/{prefix}/{suffix}", parts[0], parts[1])
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                    .retrieve()
+                    .toEntity(JsonNode.class);
+            final var eTag = response.getHeaders().getETag();
+            if (eTag == null || response.getBody() == null) {
+                throw new RaidApiUnavailableException("RAiD API sent no ETag or body " + action);
+            }
+            return new VersionedRaid(response.getBody(), eTag);
+        });
+    }
+
+    /**
+     * Replaces the RAiD's contributors, only if it is still at the version {@code eTag} names.
+     * The API's response body is never logged: a validation failure can quote contributors' iDs.
+     */
+    public PatchOutcome patchContributors(final String handle, final JsonNode contributors, final String eTag) {
+        final var parts = handle.split("/", 2);
+        return call("updating " + handle, token -> {
+            try {
+                restClient.patch()
+                        .uri("/raid/{prefix}/{suffix}", parts[0], parts[1])
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .header(HttpHeaders.IF_MATCH, eTag)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(Map.of("contributor", contributors))
+                        .retrieve()
+                        .toBodilessEntity();
+                return PatchOutcome.SAVED;
+            } catch (final HttpClientErrorException e) {
+                if (e.getStatusCode().isSameCodeAs(HttpStatus.PRECONDITION_FAILED)) {
+                    return PatchOutcome.STALE;
+                }
+                if (e.getStatusCode().isSameCodeAs(HttpStatus.BAD_REQUEST)) {
+                    return PatchOutcome.REJECTED;
+                }
+                throw e;
+            }
+        }).orElse(PatchOutcome.NOT_FOUND);
+    }
+
+    public record VersionedRaid(JsonNode raid, String eTag) {
+    }
+
+    public enum PatchOutcome {
+        SAVED,
+        /** The RAiD changed since it was read. */
+        STALE,
+        /** The API refused the change, for example because it would list a contributor twice. */
+        REJECTED,
+        NOT_FOUND
     }
 
     /** Handles of every RAiD naming this iD as a contributor. */

@@ -63,6 +63,24 @@ public class InvitationRepository {
                 .optional();
     }
 
+    /**
+     * The iDs to swap on this invitation's RAiD: the one the minter typed and the one the
+     * researcher signed in as. Empty when the invitation is gone, unused, or used as the typed iD.
+     */
+    public Optional<IdReplacement> findIdReplacement(final UUID id) {
+        return jdbcClient.sql("""
+                        SELECT orcid_id, authenticated_orcid_id, raid_handle FROM invitation
+                        WHERE id = :id AND used_at IS NOT NULL AND authenticated_orcid_id <> orcid_id
+                        """)
+                .param("id", id)
+                .query((rs, row) -> new IdReplacement(rs.getString("orcid_id"),
+                        rs.getString("authenticated_orcid_id"), rs.getString("raid_handle")))
+                .optional();
+    }
+
+    public record IdReplacement(String typedOrcidId, String authenticatedOrcidId, String raidHandle) {
+    }
+
     public void insert(final UUID id, final byte[] tokenHash, final String orcidId, final RaidSummary raid,
                        final Instant createdAt, final Instant expiresAt) {
         jdbcClient.sql("""

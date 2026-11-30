@@ -219,6 +219,7 @@ class SignInServiceTest {
             verify(workQueue).requestStatus(TYPED_ID);
             verify(workQueue).requestRaidSync(pending.raidHandle());
             verify(workQueue, never()).requestStatus(OTHER_ID);
+            verify(workQueue, never()).requestIdReplacement(any());
         }
 
         @Test
@@ -244,8 +245,12 @@ class SignInServiceTest {
             verify(invitationRepository).markUsed(pending.id(), OTHER_ID, NOW);
             verify(researcherRepository).saveAuthentication(eq(OTHER_ID), any(), any(), any(), any());
             verify(researcherRepository).recordConsent(OTHER_ID, emailHash, NOW);
-            // both: the typed iD's invitation is used up as well
-            verify(workQueue).requestStatus(OTHER_ID);
+            // the typed iD is replaced on the RAiD first; the worker then pushes the signed-in iD's
+            // status and syncs the RAiD, as the RAiD API has no contributor with that iD until then
+            verify(workQueue).requestIdReplacement(pending.id());
+            verify(workQueue, never()).requestStatus(OTHER_ID);
+            verify(workQueue, never()).requestRaidSync(any());
+            // the typed iD's invitation is used up
             verify(workQueue).requestStatus(TYPED_ID);
         }
 
