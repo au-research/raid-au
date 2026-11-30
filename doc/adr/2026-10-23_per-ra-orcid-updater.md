@@ -261,7 +261,9 @@ Decided 2026-10-27 (RAID-1005).
 # Consequences
 
 * RAID-976 adds `PUT /contributor/status`, the "RAiD changed" notification,
-  the API key configuration, and removes the contributor `email` field.
+  the API key configuration, and removes the contributor `email` field. It
+  also adds an `ETag` to reading a RAiD and an optional `If-Match` to
+  `PATCH /raid/{prefix}/{suffix}`.
 * Each RA must provide PostgreSQL, SMTP, an ORCID member client and two
   Keycloak clients or roles. RAID-886 documents the settings.
 * The updater depends on the RAiD API being reachable to send invitations
@@ -273,9 +275,30 @@ Decided 2026-10-27 (RAID-1005).
 
 # Open questions
 
-* When a researcher authenticates as a different iD from the one the minter
-  typed, the RAiD still names the typed iD. Whether the app corrects the
-  RAiD, or the updater reports the mismatch, is for RAID-976 and RAID-977.
+* Resolved 2026-11-30 (RAID-976, RAID-1084): when a researcher
+  authenticates as a different iD from the one the minter typed, the
+  updater replaces the typed iD on the invitation's RAiD only. It reads the
+  RAiD, changes that one entry and sends the list back with the existing
+  `PATCH /raid/{prefix}/{suffix}`, with `If-Match` set to the `ETag` it
+  read. If the RAiD has been saved since, the API returns 412 and the
+  updater reads it again. Unlike a status change, this is a change to the
+  contributor list, so the new version, the DataCite update and the
+  notification back to the updater are all wanted: the notification is what
+  writes the membership to the researcher's ORCID record.
+  * A dedicated `PUT /raid/{prefix}/{suffix}/contributor/orcid {from, to}`
+    was considered and dropped. It named an action rather than a resource,
+    and duplicated what PATCH already does for callers with the
+    `contributor-writer` role. What PATCH lacked was a version check, so a
+    client that read an older version could overwrite a newer one or put a
+    replaced iD back. The `ETag` and `If-Match` close that gap for every
+    client.
+  * If the returned iD is already on the RAiD, the change fails like any
+    other duplicate contributor (400). The two entries are not merged: a
+    forwarded invitation would otherwise combine two different people.
+    PATCH now rejects duplicates, as PUT always did.
+  * Other RAiDs naming the typed iD are not touched. The typed iD may belong
+    to someone else, and a minter must not be able to change RAiDs they
+    can't edit by inviting an iD with their own email address.
 * Resolved 2026-10-26 (RAID-1003): the updater requests
   `/read-limited /activities/update`. ORCID's affiliations tutorial says
   editing memberships needs `/activities/update` and that `/read-limited`

@@ -30,7 +30,9 @@ public class RaidCorsConfiguration {
         // Include all necessary HTTP methods including OPTIONS
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         // Allow all common headers
-        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Requested-With", "Accept"));
+        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Requested-With", "Accept", "If-Match"));
+        // Lets the app read a RAiD's version for a conditional PATCH
+        configuration.setExposedHeaders(List.of("ETag"));
         // Allow cookies if needed
         configuration.setAllowCredentials(true);
         // Set max age for preflight requests cache (in seconds)

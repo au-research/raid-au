@@ -4,6 +4,7 @@ import au.org.raid.api.client.ror.RorClient;
 import au.org.raid.api.dto.RaidPermissionsDto;
 import au.org.raid.api.dto.legacy.RaidDtoFactory;
 import au.org.raid.api.exception.InvalidVersionException;
+import au.org.raid.api.exception.PreconditionFailedException;
 import au.org.raid.api.exception.ResourceNotFoundException;
 import au.org.raid.api.exception.ServicePointNotFoundException;
 import au.org.raid.api.exception.UnknownServicePointException;
@@ -15,6 +16,7 @@ import au.org.raid.api.repository.ServicePointRepository;
 import au.org.raid.api.service.*;
 import au.org.raid.api.service.datacite.DataciteService;
 import au.org.raid.api.service.keycloak.KeycloakService;
+import au.org.raid.api.util.IfMatch;
 import au.org.raid.api.util.TokenUtil;
 import au.org.raid.db.jooq.tables.records.ServicePointRecord;
 import au.org.raid.idl.raidv2.model.*;
@@ -156,11 +158,21 @@ public class RaidService {
         return saved;
     }
 
+    /**
+     * Replaces the RAiD's contributors. When If-Match names a version, the RAiD must still be at it.
+     * The check holds against a concurrent save too: both saves would take the same next version, and
+     * raid_history's primary key lets only one of them insert it.
+     */
     @Transactional
-    public RaidDto patchContributors(final String prefix, final String suffix, final List<Contributor> contributors) {
+    public RaidDto patchContributors(
+            final String prefix, final String suffix, final List<Contributor> contributors, final IfMatch ifMatch) {
         final var handle = "%s/%s".formatted(prefix, suffix);
         final var raid = raidHistoryService.findByHandle(handle)
                 .orElseThrow(() -> new ResourceNotFoundException(handle));
+
+        if (!ifMatch.matches(raid.getIdentifier().getVersion())) {
+            throw new PreconditionFailedException(handle);
+        }
 
         final var servicePointId = raid.getIdentifier().getOwner().getServicePoint().longValueExact();
 
@@ -169,7 +181,14 @@ public class RaidService {
         contributorService.setStatus(contributors);
         raid.setContributor(contributors);
 
-        raidHistoryService.save(raid);
+        try {
+            raidHistoryService.save(raid);
+        } catch (final InvalidVersionException e) {
+            if (ifMatch.namesVersion()) {
+                throw new PreconditionFailedException(handle);
+            }
+            throw e;
+        }
         dataciteSvc.update(raid, handle, servicePointRecord.getRepositoryId(), servicePointRecord.getPassword());
         dataciteResyncRepository.clearResyncRequired(handle);
 

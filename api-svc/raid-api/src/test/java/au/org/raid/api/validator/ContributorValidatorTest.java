@@ -353,6 +353,59 @@ class ContributorValidatorTest {
     }
 
     @Test
+    @DisplayName("Patch validation fails with duplicate contributors, as create and update do")
+    void duplicateContributorsOnPatch() {
+        final var contributor1 = new Contributor()
+                .schemaUri(ContributorSchemaUriEnum.HTTPS_ORCID_ORG_)
+                .id(VALID_ORCID)
+                .status("UNAUTHENTICATED")
+                .leader(true)
+                .contact(true);
+
+        final var contributor2 = new Contributor()
+                .schemaUri(ContributorSchemaUriEnum.HTTPS_ORCID_ORG_)
+                .id(VALID_ORCID)
+                .status("UNAUTHENTICATED")
+                .leader(false)
+                .contact(false);
+
+        when(orcidValidator.validate(any(Contributor.class), anyInt())).thenReturn(Collections.emptyList());
+
+        final var failures = validationService.validateForPatch(List.of(contributor1, contributor2)).failures();
+
+        assertThat(failures, is(List.of(
+                new ValidationFailure()
+                        .fieldId("contributor[1].id")
+                        .errorType("duplicateValue")
+                        .message("A contributor can appear only once. There are 2 occurrences of https://orcid.org/0000-0000-0000-0001")
+        )));
+    }
+
+    @Test
+    @DisplayName("Patch validation passes when every contributor is different")
+    void distinctContributorsOnPatch() {
+        final var contributor1 = new Contributor()
+                .schemaUri(ContributorSchemaUriEnum.HTTPS_ORCID_ORG_)
+                .id(VALID_ORCID)
+                .status("UNAUTHENTICATED")
+                .leader(true)
+                .contact(true);
+
+        final var contributor2 = new Contributor()
+                .schemaUri(ContributorSchemaUriEnum.HTTPS_ORCID_ORG_)
+                .id("https://orcid.org/0000-0000-0000-0002")
+                .status("UNAUTHENTICATED")
+                .leader(false)
+                .contact(false);
+
+        when(orcidValidator.validate(any(Contributor.class), anyInt())).thenReturn(Collections.emptyList());
+
+        final var failures = validationService.validateForPatch(List.of(contributor1, contributor2)).failures();
+
+        assertThat(failures, empty());
+    }
+
+    @Test
     @DisplayName("Validation fails if contributor has overlapping positions - year-month-day dates")
     void overlappingPositions() {
         final var role1 = new ContributorRole()

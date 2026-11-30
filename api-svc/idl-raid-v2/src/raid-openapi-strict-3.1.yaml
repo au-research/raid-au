@@ -145,6 +145,12 @@ paths:
       responses:
         200:
           description: "data"
+          headers:
+            ETag:
+              description: "The RAiD's version as a strong entity tag, for example\
+                \ \"3\". Send it in If-Match when patching the RAiD."
+              schema:
+                type: "string"
           content:
             application/json:
               schema:
@@ -211,6 +217,16 @@ paths:
       - "raid"
       operationId: "patchRaid"
       summary: "Patch a raid"
+      parameters:
+      - name: "If-Match"
+        in: "header"
+        required: false
+        description: "The ETag of the version the change was made from, as returned\
+          \ when reading the RAiD, for example \"3\". When the RAiD is no longer at\
+          \ that version, nothing changes and the response is 412. \"*\" matches any\
+          \ version. Without this header the latest version is patched."
+        schema:
+          type: "string"
       requestBody:
         required: true
         content:
@@ -231,6 +247,13 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ValidationFailureResponse"
+        412:
+          description: "The RAiD is no longer at the version given in If-Match. Read\
+            \ it again and reapply the change."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FailureResponse"
         503:
           description: "One or more external identifier resolvers were unavailable.\
             \ Please retry."

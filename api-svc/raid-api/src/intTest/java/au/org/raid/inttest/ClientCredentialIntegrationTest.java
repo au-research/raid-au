@@ -676,7 +676,7 @@ class ClientCredentialIntegrationTest extends AbstractIntegrationTest {
             contributor.setStatus("AUTHENTICATED");
             final var patchRequest = new RaidPatchRequest().addContributorItem(contributor);
 
-            final var patched = api.patchRaid(handle.getPrefix(), handle.getSuffix(), patchRequest).getBody();
+            final var patched = api.patchRaid(handle.getPrefix(), handle.getSuffix(), patchRequest, null).getBody();
             assertThat(patched).isNotNull();
             assertThat(patched.getContributor().get(0).getId()).isEqualTo(REAL_TEST_ORCID);
         }
