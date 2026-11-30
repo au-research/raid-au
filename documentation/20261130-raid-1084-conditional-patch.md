@@ -5,7 +5,7 @@
   [RAID-1085](https://ardc.atlassian.net/browse/RAID-1085), which must not be
   released before this.
 - Branch: `feature/RAID-1084` into `feature/RAID-976`
-- PR: to follow
+- PR: [#811](https://github.com/au-research/raid-au/pull/811)
 
 ## What changed and why
 
