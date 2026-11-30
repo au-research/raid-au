@@ -19,6 +19,7 @@ import java.time.Instant;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -40,6 +41,7 @@ public class WorkProcessor {
     private final RaidServiceClient raidServiceClient;
     private final ContributorStatusService statusService;
     private final OrcidWriter orcidWriter;
+    private final IdReplacementService idReplacementService;
     private final OrcidUpdaterProperties properties;
     private final Clock clock;
 
@@ -61,6 +63,7 @@ public class WorkProcessor {
             switch (item.kind()) {
                 case STATUS -> pushStatus(item.key());
                 case RAID_SYNC -> syncRaid(item.key());
+                case ID_REPLACEMENT -> idReplacementService.replace(UUID.fromString(item.key()));
             }
             workRepository.complete(item);
         } catch (final RaidApiUnavailableException | ServiceTokenException e) {
@@ -105,12 +108,14 @@ public class WorkProcessor {
 
     /**
      * The item as it appears in the log. A STATUS item's key is the contributor's ORCID iD, which
-     * is kept out of the log; a RAID_SYNC item's key is the RAiD handle.
+     * is kept out of the log; a RAID_SYNC item's key is the RAiD handle and an ID_REPLACEMENT
+     * item's is the invitation id.
      */
     static String describe(final WorkItem item) {
         return switch (item.kind()) {
             case STATUS -> "STATUS for a contributor";
             case RAID_SYNC -> "RAID_SYNC " + item.key();
+            case ID_REPLACEMENT -> "ID_REPLACEMENT for invitation " + item.key();
         };
     }
 

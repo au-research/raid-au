@@ -236,8 +236,11 @@ class SignInFlowIntTest {
                 .isEqualTo(OTHER_ID);
         assertThat(jdbcTemplate.queryForList("SELECT orcid_id FROM orcid_updater.researcher", String.class))
                 .containsExactly(OTHER_ID);
-        assertThat(queued()).containsExactlyInAnyOrder(
-                "STATUS:" + OTHER_ID, "STATUS:" + TYPED_ID, "RAID_SYNC:" + RAID.handle());
+        // the typed iD is replaced on the RAiD first; that work then queues the signed-in iD's status
+        // and the RAiD sync
+        final var invitationId = jdbcTemplate.queryForObject(
+                "SELECT id FROM orcid_updater.invitation WHERE orcid_id = ?", java.util.UUID.class, TYPED_ID);
+        assertThat(queued()).containsExactlyInAnyOrder("ID_REPLACEMENT:" + invitationId, "STATUS:" + TYPED_ID);
 
         // the RAiD API learns which iD to put in place of the typed one
         mockMvc.perform(get("/contributors/status").param("id", TYPED_ID).header("X-Api-Key", "int-test-api-key"))

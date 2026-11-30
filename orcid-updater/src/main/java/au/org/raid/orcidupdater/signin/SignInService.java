@@ -135,13 +135,17 @@ public class SignInService {
             if (remembered) {
                 researcherRepository.recordConsent(orcidId, attempt.emailHash(), now);
             }
-            // the worker pushes AUTHENTICATED to the RAiD API and writes this person's RAiDs to ORCID
-            workQueue.requestStatus(orcidId);
-            if (!orcidId.equals(invitation.orcidId())) {
+            if (orcidId.equals(invitation.orcidId())) {
+                // the worker pushes AUTHENTICATED to the RAiD API and writes this person's RAiDs to ORCID
+                workQueue.requestStatus(orcidId);
+                workQueue.requestRaidSync(invitation.raidHandle());
+            } else {
+                // the RAiD names the typed iD, so the worker first replaces it with this one; it then
+                // pushes this iD's status and syncs the RAiD itself
+                workQueue.requestIdReplacement(invitation.id());
                 // the typed iD's invitation is used up, so it may no longer be awaiting authentication
                 workQueue.requestStatus(invitation.orcidId());
             }
-            workQueue.requestRaidSync(invitation.raidHandle());
         });
 
         log.info("Invitation {}: authenticated, iD as typed {}, remember me {}",

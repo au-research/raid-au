@@ -14,7 +14,7 @@ import java.util.List;
 public class WorkRepository {
     private final JdbcClient jdbcClient;
 
-    public enum Kind { STATUS, RAID_SYNC }
+    public enum Kind { STATUS, RAID_SYNC, ID_REPLACEMENT }
 
     public record WorkItem(Kind kind, String key, int generation, int attempts) {
     }
