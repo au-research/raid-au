@@ -153,7 +153,7 @@ All optional. Colours are CSS colours such as `#4183CE`. Each colour in the pale
 
 ### The landing pages
 
-The landing pages are a separate app (`raid-agency-app-static`), configured by its own `app-config.json`. Its header and footer are ARDC's web components, they are read when the site is built, and a provider other than ARDC should switch them off. See [Landing page branding](../raid-agency-app-static/DOCUMENTATION.md#landing-page-branding-header-and-footer). Until RAID-1036 lands, the interim workaround is to set `header.topBar.show` and `footer.show` to `false` in that file and rebuild the site.
+The landing pages are a separate app (`raid-agency-app-static`), configured by its own `app-config.json`. Like the web app, it needs a top-level `supportEmail` (required) and takes an optional `contactEmail`, and its default footer is a neutral line showing them. Its header bar and its ARDC footer variant are ARDC's web components and are off or optional. All of this is read when the site is built, so a change needs a rebuild. See [Landing page branding](../raid-agency-app-static/DOCUMENTATION.md#landing-page-branding-header-and-footer).
 
 ### Where the branding lives
 

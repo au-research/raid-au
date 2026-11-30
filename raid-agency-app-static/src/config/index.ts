@@ -8,6 +8,7 @@ export type {
   FooterConfig,
   AnalyticsConfig,
   CachingConfig,
+  FooterVariant,
 } from "./AppConfig.types";
 
 export { default as defaultConfig } from "./defaultConfig";

@@ -44,6 +44,10 @@ export function loadAppConfig() {
     // File only: the Astro pages read appUrl from public/app-config.json, so an
     // env var would pass validation without ever reaching the landing pages.
     appUrl:             fileConfig.appUrl,
+    // File only, for the same reason. A blank value counts as missing.
+    supportEmail:       typeof fileConfig.supportEmail === 'string' && fileConfig.supportEmail.trim() !== ''
+                          ? fileConfig.supportEmail.trim()
+                          : undefined,
 
     // Secrets: env var ONLY — never stored in the JSON file
     iamClientSecret:        process.env.IAM_CLIENT_SECRET,

@@ -115,6 +115,7 @@ function validateConfig() {
     iamClientSecret: config.iamClientSecret,
     raidEnv: config.raidEnv,
     appUrl: config.appUrl,
+    supportEmail: config.supportEmail,
   };
   const missing = Object.entries(required).filter(([, v]) => !v).map(([k]) => k);
   if (missing.length > 0) {
@@ -123,6 +124,9 @@ function validateConfig() {
     console.error('Set them in public/app-config.json or as environment variables.');
     if (missing.includes('appUrl')) {
       console.error('appUrl (base URL of your RAiD web app, used for the Show, Edit and new RAiD links) can only be set in public/app-config.json.');
+    }
+    if (missing.includes('supportEmail')) {
+      console.error('supportEmail (the helpdesk address shown in the footer) can only be set in public/app-config.json.');
     }
     console.error('Secrets (iamClientSecret) must always be environment variables.');
     process.exit(1);
