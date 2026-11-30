@@ -3,7 +3,7 @@
 - Story: [RAID-976](https://ardc.atlassian.net/browse/RAID-976)
 - Sub-task: [RAID-1085](https://ardc.atlassian.net/browse/RAID-1085)
 - Depends on: [RAID-1084](https://ardc.atlassian.net/browse/RAID-1084) (ETag and If-Match on PATCH, PR #811)
-- PR: _to be added_
+- PR: [#812](https://github.com/au-research/raid-au/pull/812)
 
 ## Why
 
