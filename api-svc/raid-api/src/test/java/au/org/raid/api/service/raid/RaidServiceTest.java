@@ -2,6 +2,8 @@ package au.org.raid.api.service.raid;
 
 import au.org.raid.api.client.ror.RorClient;
 import au.org.raid.api.dto.legacy.RaidDtoFactory;
+import au.org.raid.api.exception.InvalidVersionException;
+import au.org.raid.api.exception.PreconditionFailedException;
 import au.org.raid.api.exception.ResourceNotFoundException;
 import au.org.raid.api.exception.ServicePointNotFoundException;
 import au.org.raid.api.exception.ValidationFailureException;
@@ -17,6 +19,7 @@ import au.org.raid.api.service.keycloak.KeycloakService;
 import au.org.raid.api.service.keycloak.dto.RaidPermissionsResponse;
 import au.org.raid.api.service.raid.id.IdentifierParser;
 import au.org.raid.api.util.FileUtil;
+import au.org.raid.api.util.IfMatch;
 import au.org.raid.api.util.TokenUtil;
 import au.org.raid.db.jooq.tables.records.RaidRecord;
 import au.org.raid.db.jooq.tables.records.ServicePointRecord;
@@ -203,13 +206,101 @@ class RaidServiceTest {
 
         when(servicePointRepository.findById(servicePointId)).thenReturn(Optional.of(servicePointRecord));
 
-        final var result = raidService.patchContributors(prefix, suffix, List.of(contributor));
+        final var result = raidService.patchContributors(prefix, suffix, List.of(contributor), IfMatch.absent());
         assertThat(result, Matchers.is(expected));
 
         verify(dataciteService).update(expected, handle, repositoryId, password);
         verify(raidRepository).updateMetadata(eq(handle), eq(raidJson));
         verify(contributorService).setStatus(expected.getContributor());
         verify(orcidIntegrationService).notifyRaidChanged(expected);
+    }
+
+    @Nested
+    @DisplayName("Patching contributors with If-Match")
+    class PatchContributorsIfMatch {
+        private static final String PREFIX = "10378.1";
+        private static final String SUFFIX = "1696639";
+        private static final String HANDLE = PREFIX + "/" + SUFFIX;
+        private static final long SERVICE_POINT_ID = 10_000_000L;
+
+        private final Contributor contributor = new Contributor()
+                .id("https://orcid.org/0009-0002-5128-5184")
+                .schemaUri(ContributorSchemaUriEnum.HTTPS_ORCID_ORG_)
+                .contact(true)
+                .leader(true);
+
+        /** The fixture RAiD, at version 1. */
+        private RaidDto storedRaid() throws IOException {
+            final var raid = objectMapper.readValue(raidJson(), RaidDto.class);
+            when(raidHistoryService.findByHandle(HANDLE)).thenReturn(Optional.of(raid));
+            return raid;
+        }
+
+        private void stubSave(final RaidDto raid) throws JsonProcessingException {
+            when(servicePointRepository.findById(SERVICE_POINT_ID)).thenReturn(Optional.of(new ServicePointRecord()));
+            when(raidIngestService.update(raid)).thenReturn(raid);
+            when(mapper.writeValueAsString(raid)).thenReturn("{}");
+        }
+
+        @Test
+        @DisplayName("saves when If-Match names the current version")
+        void currentVersion() throws IOException {
+            final var raid = storedRaid();
+            stubSave(raid);
+
+            raidService.patchContributors(PREFIX, SUFFIX, List.of(contributor), IfMatch.parse("\"1\""));
+
+            verify(raidHistoryService).save(raid);
+            verify(dataciteService).update(eq(raid), eq(HANDLE), any(), any());
+        }
+
+        @Test
+        @DisplayName("saves when If-Match is *")
+        void anyVersion() throws IOException {
+            final var raid = storedRaid();
+            stubSave(raid);
+
+            raidService.patchContributors(PREFIX, SUFFIX, List.of(contributor), IfMatch.parse("*"));
+
+            verify(raidHistoryService).save(raid);
+        }
+
+        @Test
+        @DisplayName("returns 412 and changes nothing when If-Match names an older version")
+        void staleVersion() throws IOException {
+            storedRaid();
+
+            final var exception = assertThrows(PreconditionFailedException.class, () ->
+                    raidService.patchContributors(PREFIX, SUFFIX, List.of(contributor), IfMatch.parse("\"0\"")));
+
+            assertThat(exception.getStatus(), is(412));
+            verify(raidHistoryService, never()).save(any(RaidDto.class));
+            verifyNoInteractions(contributorService, dataciteService, raidIngestService, orcidIntegrationService);
+        }
+
+        @Test
+        @DisplayName("returns 412 when a concurrent save took the next version first")
+        void concurrentSaveWithIfMatch() throws IOException {
+            final var raid = storedRaid();
+            when(servicePointRepository.findById(SERVICE_POINT_ID)).thenReturn(Optional.of(new ServicePointRecord()));
+            when(raidHistoryService.save(raid)).thenThrow(new InvalidVersionException(1));
+
+            assertThrows(PreconditionFailedException.class, () ->
+                    raidService.patchContributors(PREFIX, SUFFIX, List.of(contributor), IfMatch.parse("\"1\"")));
+
+            verifyNoInteractions(dataciteService, raidIngestService, orcidIntegrationService);
+        }
+
+        @Test
+        @DisplayName("keeps the stale-version error when a concurrent save wins and If-Match wasn't sent")
+        void concurrentSaveWithoutIfMatch() throws IOException {
+            final var raid = storedRaid();
+            when(servicePointRepository.findById(SERVICE_POINT_ID)).thenReturn(Optional.of(new ServicePointRecord()));
+            when(raidHistoryService.save(raid)).thenThrow(new InvalidVersionException(1));
+
+            assertThrows(InvalidVersionException.class, () ->
+                    raidService.patchContributors(PREFIX, SUFFIX, List.of(contributor), IfMatch.absent()));
+        }
     }
 
     @Test

@@ -4,6 +4,7 @@ import au.org.raid.idl.raidv2.model.OrganisationCount;
 import au.org.raid.idl.raidv2.model.RaidCountResponse;
 import au.org.raid.idl.raidv2.model.ServicePointCount;
 import au.org.raid.api.endpoint.raidv2.RaidExceptionHandler;
+import au.org.raid.api.exception.PreconditionFailedException;
 import au.org.raid.api.exception.ResourceNotFoundException;
 import au.org.raid.api.service.RaidHistoryService;
 import au.org.raid.api.service.RaidIngestService;
@@ -12,6 +13,7 @@ import au.org.raid.api.service.raid.RaidService;
 import au.org.raid.api.service.raid.id.IdentifierHandle;
 import au.org.raid.api.service.raid.id.IdentifierUrl;
 import au.org.raid.api.util.FileUtil;
+import au.org.raid.api.util.IfMatch;
 import au.org.raid.api.util.SchemaValues;
 import au.org.raid.api.util.TokenUtil;
 import au.org.raid.api.validator.ValidationService;
@@ -26,6 +28,7 @@ import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
@@ -479,6 +482,94 @@ class RaidControllerTest {
         final RaidDto result = objectMapper.readValue(mvcResult.getResponse().getContentAsString(), RaidDto.class);
 
         assertThat(result, Matchers.is(raid));
+    }
+
+    @Test
+    @DisplayName("Reading a raid returns its version as a strong ETag")
+    void readRaid_ReturnsVersionAsETag() throws Exception {
+        final var raid = createRaidForGet("test-title", LocalDate.now().minusYears(1));
+        raid.getIdentifier().setVersion(3);
+
+        when(raidService.findByHandle(String.join("/", PREFIX, SUFFIX))).thenReturn(Optional.of(raid));
+
+        mockMvc.perform(get(String.format("/raid/%s/%s", PREFIX, SUFFIX))
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(header().string("ETag", "\"3\""));
+    }
+
+    @Test
+    @DisplayName("Reading a raid that doesn't exist returns 404 without an ETag")
+    void readRaid_NotFound() throws Exception {
+        when(raidService.findByHandle(String.join("/", PREFIX, SUFFIX))).thenReturn(Optional.empty());
+
+        mockMvc.perform(get(String.format("/raid/%s/%s", PREFIX, SUFFIX))
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isNotFound())
+                .andExpect(header().doesNotExist("ETag"));
+    }
+
+    @Test
+    @DisplayName("PATCH passes If-Match to the service")
+    void patchRaid_PassesIfMatch() throws Exception {
+        final var raid = createRaidForGet("test-title", LocalDate.now().minusYears(1));
+        final var request = new RaidPatchRequest().contributor(raid.getContributor());
+
+        when(raidService.patchContributors(eq(PREFIX), eq(SUFFIX), eq(raid.getContributor()), any(IfMatch.class)))
+                .thenReturn(raid);
+
+        mockMvc.perform(patch(String.format("/raid/%s/%s", PREFIX, SUFFIX))
+                        .header("If-Match", "\"1\"")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk());
+
+        final var ifMatch = ArgumentCaptor.forClass(IfMatch.class);
+        verify(raidService).patchContributors(eq(PREFIX), eq(SUFFIX), eq(raid.getContributor()), ifMatch.capture());
+        assertThat(ifMatch.getValue().matches(1), Matchers.is(true));
+        assertThat(ifMatch.getValue().matches(2), Matchers.is(false));
+    }
+
+    @Test
+    @DisplayName("PATCH without If-Match patches whatever the version")
+    void patchRaid_WithoutIfMatch() throws Exception {
+        final var raid = createRaidForGet("test-title", LocalDate.now().minusYears(1));
+        final var request = new RaidPatchRequest().contributor(raid.getContributor());
+
+        when(raidService.patchContributors(eq(PREFIX), eq(SUFFIX), eq(raid.getContributor()), any(IfMatch.class)))
+                .thenReturn(raid);
+
+        mockMvc.perform(patch(String.format("/raid/%s/%s", PREFIX, SUFFIX))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk());
+
+        final var ifMatch = ArgumentCaptor.forClass(IfMatch.class);
+        verify(raidService).patchContributors(eq(PREFIX), eq(SUFFIX), eq(raid.getContributor()), ifMatch.capture());
+        assertThat(ifMatch.getValue().namesVersion(), Matchers.is(false));
+    }
+
+    @Test
+    @DisplayName("A stale PATCH returns 412 with a failure response")
+    void patchRaid_Stale() throws Exception {
+        final var raid = createRaidForGet("test-title", LocalDate.now().minusYears(1));
+        final var request = new RaidPatchRequest().contributor(raid.getContributor());
+        final var handle = String.join("/", PREFIX, SUFFIX);
+
+        when(raidService.patchContributors(eq(PREFIX), eq(SUFFIX), eq(raid.getContributor()), any(IfMatch.class)))
+                .thenThrow(new PreconditionFailedException(handle));
+
+        final var mvcResult = mockMvc.perform(patch(String.format("/raid/%s/%s", PREFIX, SUFFIX))
+                        .header("If-Match", "\"0\"")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isPreconditionFailed())
+                .andReturn();
+
+        final var failure = objectMapper.readValue(mvcResult.getResponse().getContentAsString(), FailureResponse.class);
+        assertThat(failure.getStatus(), Matchers.is(412));
+        assertThat(failure.getTitle(), Matchers.is("Precondition failed"));
+        assertThat(failure.getDetail(), Matchers.containsString(handle));
     }
 
     @Test

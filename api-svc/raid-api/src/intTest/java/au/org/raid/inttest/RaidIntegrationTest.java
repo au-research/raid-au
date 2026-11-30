@@ -96,7 +96,7 @@ public class RaidIntegrationTest extends AbstractIntegrationTest {
 
         final var patchRequest = new RaidPatchRequest().addContributorItem(contributor);
         try {
-            final var responseEntity = raidApi.patchRaid(handle.getPrefix(), handle.getSuffix(), patchRequest);
+            final var responseEntity = raidApi.patchRaid(handle.getPrefix(), handle.getSuffix(), patchRequest, null);
             assert responseEntity != null;
             final var raid = responseEntity.getBody();
             assert raid != null;

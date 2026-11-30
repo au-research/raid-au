@@ -1405,7 +1405,7 @@ public class ContributorsIntegrationTest extends AbstractIntegrationTest {
                     isniContributor(REAL_TEST_ISNI, PRINCIPAL_INVESTIGATOR_POSITION, SOFTWARE_CONTRIBUTOR_ROLE, today, "AUTHENTICATED")
             );
 
-            final var patchResponse = raidApi.patchRaid(handle.getPrefix(), handle.getSuffix(), raidPatchRequestFactory.create(raidDto));
+            final var patchResponse = raidApi.patchRaid(handle.getPrefix(), handle.getSuffix(), raidPatchRequestFactory.create(raidDto), null);
             final var updateRequest = raidUpdateRequestFactory.create(patchResponse.getBody());
             raidApi.updateRaid(handle.getPrefix(), handle.getSuffix(), updateRequest);
         }
@@ -1420,7 +1420,7 @@ public class ContributorsIntegrationTest extends AbstractIntegrationTest {
             raidDto.getContributor().get(0).setId(REAL_TEST_ORCID);
             raidDto.getContributor().get(0).setStatus("AUTHENTICATED");
 
-            final var patchResponse = raidApi.patchRaid(handle.getPrefix(), handle.getSuffix(), raidPatchRequestFactory.create(raidDto));
+            final var patchResponse = raidApi.patchRaid(handle.getPrefix(), handle.getSuffix(), raidPatchRequestFactory.create(raidDto), null);
             final var updateRequest = raidUpdateRequestFactory.create(patchResponse.getBody());
             raidApi.updateRaid(handle.getPrefix(), handle.getSuffix(), updateRequest);
 
@@ -1437,7 +1437,7 @@ public class ContributorsIntegrationTest extends AbstractIntegrationTest {
             raidDto.getContributor().get(0).setStatus("invalid");
 
             try {
-                raidApi.patchRaid(handle.getPrefix(), handle.getSuffix(), raidPatchRequestFactory.create(raidDto));
+                raidApi.patchRaid(handle.getPrefix(), handle.getSuffix(), raidPatchRequestFactory.create(raidDto), null);
                 fail("Patch should fail with invalid status");
             } catch (RaidApiValidationException e) {
                 final var failures = e.getFailures();

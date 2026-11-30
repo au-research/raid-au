@@ -38,24 +38,8 @@ public class ContributorValidator {
             return ValidationResult.of(List.of(CONTRIB_NOT_SET));
         }
 
-        var failures = new ArrayList<ValidationFailure>();
+        var failures = new ArrayList<>(validateNoDuplicates(contributors));
         var unavailable = new ArrayList<UnavailableResolver>();
-
-        final var contributorCountMap = contributors.stream()
-                .filter(org -> org.getId() != null)
-                .collect(Collectors.groupingBy(Contributor::getId, Collectors.counting()));
-
-        for (final String id : contributorCountMap.keySet()) {
-            final var occurrences = contributorCountMap.get(id);
-            if (occurrences > 1) {
-                failures.add(new ValidationFailure()
-                        .fieldId("contributor[1].id")
-                        .errorType(DUPLICATE_TYPE)
-                        .message("A contributor can appear only once. There are %d occurrences of %s".formatted(occurrences, id))
-                );
-            }
-        }
-
 
         IntStream.range(0, contributors.size())
                 .forEach(index -> {
@@ -126,7 +110,7 @@ public class ContributorValidator {
             return ValidationResult.of(List.of(CONTRIB_NOT_SET));
         }
 
-        var failures = new ArrayList<ValidationFailure>();
+        var failures = new ArrayList<>(validateNoDuplicates(contributors));
         var unavailable = new ArrayList<UnavailableResolver>();
 
         IntStream.range(0, contributors.size())
@@ -183,6 +167,27 @@ public class ContributorValidator {
         failures.addAll(validateContact(contributors));
 
         return new ValidationResult(failures, unavailable);
+    }
+
+    private List<ValidationFailure> validateNoDuplicates(final List<Contributor> contributors) {
+        final var failures = new ArrayList<ValidationFailure>();
+
+        final var contributorCountMap = contributors.stream()
+                .filter(org -> org.getId() != null)
+                .collect(Collectors.groupingBy(Contributor::getId, Collectors.counting()));
+
+        for (final String id : contributorCountMap.keySet()) {
+            final var occurrences = contributorCountMap.get(id);
+            if (occurrences > 1) {
+                failures.add(new ValidationFailure()
+                        .fieldId("contributor[1].id")
+                        .errorType(DUPLICATE_TYPE)
+                        .message("A contributor can appear only once. There are %d occurrences of %s".formatted(occurrences, id))
+                );
+            }
+        }
+
+        return failures;
     }
 
     private List<ValidationFailure> validateLeader(

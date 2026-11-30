@@ -8,6 +8,7 @@ import au.org.raid.api.service.RaidHistoryService;
 import au.org.raid.api.service.RaidIngestService;
 import au.org.raid.api.service.ServicePointService;
 import au.org.raid.api.service.raid.RaidService;
+import au.org.raid.api.util.IfMatch;
 import au.org.raid.api.util.TokenUtil;
 import au.org.raid.api.validator.ValidationService;
 import au.org.raid.idl.raidv2.api.RaidApi;
@@ -52,10 +53,17 @@ public class RaidController implements RaidApi {
     @SneakyThrows
     public ResponseEntity<RaidDto> findRaidByName(final String prefix, final String suffix) {
         final var handle = String.join("/", prefix, suffix);
-        var raidOptional = raidService.findByHandle(handle)
-                .or(Optional::empty);
 
-        return ResponseEntity.of(raidOptional);
+        return raidService.findByHandle(handle)
+                .map(raid -> {
+                    final var response = ResponseEntity.ok();
+                    final var version = raid.getIdentifier() == null ? null : raid.getIdentifier().getVersion();
+                    if (version != null) {
+                        response.eTag(IfMatch.entityTag(version));
+                    }
+                    return response.body(raid);
+                })
+                .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
 
@@ -156,7 +164,8 @@ public class RaidController implements RaidApi {
     }
 
     @Override
-    public ResponseEntity<RaidDto> patchRaid(final String prefix, final String suffix, final RaidPatchRequest request) {
+    public ResponseEntity<RaidDto> patchRaid(
+            final String prefix, final String suffix, final RaidPatchRequest request, final String ifMatch) {
 
         final var failures = new ArrayList<>(validationService.validateForPatch(request));
 
@@ -165,7 +174,7 @@ public class RaidController implements RaidApi {
         }
 
         return ResponseEntity.ok(
-                raidService.patchContributors(prefix, suffix, request.getContributor()));
+                raidService.patchContributors(prefix, suffix, request.getContributor(), IfMatch.parse(ifMatch)));
     }
 
 
