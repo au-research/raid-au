@@ -2,7 +2,7 @@
 
 - Story: [RAID-976](https://ardc.atlassian.net/browse/RAID-976)
 - Sub-task: [RAID-1095](https://ardc.atlassian.net/browse/RAID-1095)
-- PR: _to be added_
+- PR: [#813](https://github.com/au-research/raid-au/pull/813)
 
 ## Why
 
