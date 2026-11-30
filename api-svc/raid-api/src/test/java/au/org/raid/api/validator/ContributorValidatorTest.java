@@ -16,6 +16,7 @@ import au.org.raid.idl.raidv2.model.UnavailableResolver;
 import au.org.raid.idl.raidv2.model.ValidationFailure;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -379,6 +380,70 @@ class ContributorValidatorTest {
                         .errorType("duplicateValue")
                         .message("A contributor can appear only once. There are 2 occurrences of https://orcid.org/0000-0000-0000-0001")
         )));
+    }
+
+    @Nested
+    @DisplayName("A duplicate is reported against the contributor that repeats an iD")
+    class DuplicatePosition {
+        private static final String OTHER_ORCID = "https://orcid.org/0000-0000-0000-0002";
+        private static final String THIRD_ORCID = "https://orcid.org/0000-0000-0000-0003";
+
+        private Contributor contributor(final String id) {
+            return new Contributor()
+                    .schemaUri(ContributorSchemaUriEnum.HTTPS_ORCID_ORG_)
+                    .id(id)
+                    .status("UNAUTHENTICATED")
+                    .leader(VALID_ORCID.equals(id))
+                    .contact(VALID_ORCID.equals(id));
+        }
+
+        private List<ValidationFailure> duplicates(final List<ValidationFailure> failures) {
+            return failures.stream().filter(failure -> "duplicateValue".equals(failure.getErrorType())).toList();
+        }
+
+        private static ValidationFailure duplicate(final int index, final int occurrences, final String id) {
+            return new ValidationFailure()
+                    .fieldId("contributor[%d].id".formatted(index))
+                    .errorType("duplicateValue")
+                    .message("A contributor can appear only once. There are %d occurrences of %s".formatted(occurrences, id));
+        }
+
+        @BeforeEach
+        void setUp() {
+            when(orcidValidator.validate(any(Contributor.class), anyInt())).thenReturn(Collections.emptyList());
+        }
+
+        @Test
+        @DisplayName("Duplicates at positions 0 and 3: contributor[3].id is named, on create/update and on patch")
+        void laterPosition() {
+            final var contributors = List.of(contributor(VALID_ORCID), contributor(OTHER_ORCID),
+                    contributor(THIRD_ORCID), contributor(VALID_ORCID));
+
+            assertThat(duplicates(validationService.validate(contributors).failures()),
+                    is(List.of(duplicate(3, 2, VALID_ORCID))));
+            assertThat(duplicates(validationService.validateForPatch(contributors).failures()),
+                    is(List.of(duplicate(3, 2, VALID_ORCID))));
+        }
+
+        @Test
+        @DisplayName("Two different iDs each duplicated: one failure each, at its own position, in list order")
+        void twoIds() {
+            final var contributors = List.of(contributor(OTHER_ORCID), contributor(VALID_ORCID),
+                    contributor(VALID_ORCID), contributor(THIRD_ORCID), contributor(OTHER_ORCID));
+
+            assertThat(duplicates(validationService.validateForPatch(contributors).failures()),
+                    is(List.of(duplicate(2, 2, VALID_ORCID), duplicate(4, 2, OTHER_ORCID))));
+        }
+
+        @Test
+        @DisplayName("An iD three times: each repeat is named, the first occurrence isn't")
+        void threeTimes() {
+            final var contributors = List.of(contributor(VALID_ORCID), contributor(VALID_ORCID),
+                    contributor(OTHER_ORCID), contributor(VALID_ORCID));
+
+            assertThat(duplicates(validationService.validate(contributors).failures()),
+                    is(List.of(duplicate(1, 3, VALID_ORCID), duplicate(3, 3, VALID_ORCID))));
+        }
     }
 
     @Test

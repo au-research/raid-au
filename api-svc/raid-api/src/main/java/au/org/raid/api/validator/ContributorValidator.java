@@ -173,16 +173,19 @@ public class ContributorValidator {
         final var failures = new ArrayList<ValidationFailure>();
 
         final var contributorCountMap = contributors.stream()
-                .filter(org -> org.getId() != null)
+                .filter(contributor -> contributor.getId() != null)
                 .collect(Collectors.groupingBy(Contributor::getId, Collectors.counting()));
 
-        for (final String id : contributorCountMap.keySet()) {
-            final var occurrences = contributorCountMap.get(id);
-            if (occurrences > 1) {
+        // the first occurrence of an iD is kept; each later one is named as the duplicate
+        final var seen = new HashSet<String>();
+        for (var index = 0; index < contributors.size(); index++) {
+            final var id = contributors.get(index).getId();
+            if (id != null && !seen.add(id)) {
                 failures.add(new ValidationFailure()
-                        .fieldId("contributor[1].id")
+                        .fieldId("contributor[%d].id".formatted(index))
                         .errorType(DUPLICATE_TYPE)
-                        .message("A contributor can appear only once. There are %d occurrences of %s".formatted(occurrences, id))
+                        .message("A contributor can appear only once. There are %d occurrences of %s"
+                                .formatted(contributorCountMap.get(id), id))
                 );
             }
         }
