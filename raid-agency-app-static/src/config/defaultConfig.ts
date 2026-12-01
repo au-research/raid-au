@@ -1,6 +1,6 @@
 /**
  * Default config used when public/app-config.json is absent.
- * Branding is hidden; no endpoints are set.
+ * The header bar is hidden and the footer is the simple generic one; no endpoints are set.
  */
 
 import type { AppConfig } from "./AppConfig.types";
@@ -15,7 +15,8 @@ const defaultConfig: AppConfig = {
     },
   },
   footer: {
-    show: false,
+    show: true,
+    variant: "generic",
     main: {
       logos: [],
       text: [],

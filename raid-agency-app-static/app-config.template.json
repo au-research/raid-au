@@ -8,6 +8,8 @@
   "raidEnv": "prod",
   "appUrl": "https://app.your-env.raid.org.au",
   "siteUrl": "https://static.your-env.raid.org.au",
+  "supportEmail": "support@your-agency.example.org",
+  "contactEmail": "contact@your-agency.example.org",
   "raidResolverUrl": "https://raid.org/",
 
   "analytics": {
@@ -30,7 +32,8 @@
   },
 
   "footer": {
-    "show": false,
+    "show": true,
+    "variant": "generic",
     "main": {
       "logos": [
         {
@@ -45,7 +48,6 @@
       ]
     },
     "links": [
-      { "label": "Contact", "path": "mailto:contact@your-agency.example.org" },
       { "label": "Privacy policy", "path": "https://your-agency.example.org/privacy" }
     ],
     "copyright": "Your copyright statement here.",

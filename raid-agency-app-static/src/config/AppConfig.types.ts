@@ -39,8 +39,18 @@ export interface FooterMainConfig {
   text: string[];
 }
 
+export const FOOTER_VARIANTS = ["generic", "ardc"] as const;
+export type FooterVariant = (typeof FOOTER_VARIANTS)[number];
+
 export interface FooterConfig {
+  /** `false` hides the footer. Defaults to true. */
   show: boolean;
+  /**
+   * `generic` (the default) is a simple footer with the configured links and
+   * the support and contact addresses. `ardc` is the ARDC footer component,
+   * which loads a script from ardc.edu.au.
+   */
+  variant: FooterVariant;
   main: FooterMainConfig;
   links: FooterLink[];
   copyright: string;
@@ -77,6 +87,15 @@ export interface AppConfig {
    * only because the type also describes the config before validation.
    */
   appUrl?: string;
+  /**
+   * The helpdesk address, shown in the footer. Required: the data fetch script
+   * stops the build if it is missing or blank in public/app-config.json.
+   * Typed as optional only because the type also describes the config before
+   * validation.
+   */
+  supportEmail?: string;
+  /** A second, general contact address, shown after the helpdesk address. Optional. */
+  contactEmail?: string;
   /** Public URL this site is served from (used for the sitemap) */
   siteUrl?: string;
   /**
