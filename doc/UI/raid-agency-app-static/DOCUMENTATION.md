@@ -167,7 +167,7 @@ To add a new page:
 
 ### Configuration
 
-Non-secret configuration lives in `public/app-config.json`. This file is read by data-fetch scripts at build time and served as `/app-config.json` at runtime (for client-side features like Google Analytics).
+Non-secret configuration lives in `public/app-config.json`. The build reads the whole file, and nginx also serves it as `/app-config.json`. Only Google Analytics reads it again in the browser, at runtime. Everything else, including all the header and footer branding, is read at build time and baked into the static HTML, so changing the file on a running site has no effect on it and needs a rebuild. See [Landing page branding](#landing-page-branding-header-and-footer).
 
 | Field | Description |
 |---|---|
@@ -179,11 +179,35 @@ Non-secret configuration lives in `public/app-config.json`. This file is read by
 | `appUrl` | **Required.** Base URL of the agency's RAiD web app, used for the Show, Edit and new RAiD links (for example `https://app.prod.raid.org.au` for ARDC prod). File only, not an environment variable; the build stops if it is missing. Baked into the static HTML, so changing it needs a rebuild |
 | `siteUrl` | Public URL the site is served from (used for sitemap) |
 | `raidResolverUrl` | Global RAiD resolver shown above the title and copied to the clipboard. Should be `https://raid.org/` for every agency (a trailing slash is optional), which is the default, so it can normally be omitted; `raid.org` redirects each handle to the agency's landing page. Replaces the old `raidUrl` key, which is ignored. Baked into the static HTML, so changing it needs a rebuild |
-| `analytics.gaMeasurementId` | Google Analytics ID for prod |
-| `analytics.gaMeasurementIdDemo` | Google Analytics ID for demo |
+| `analytics.gaMeasurementId` | Google Analytics ID for prod. Read at runtime in the browser, so it can change without a rebuild. Optional |
+| `analytics.gaMeasurementIdDemo` | Google Analytics ID for demo. Read at runtime. Optional |
 | `caching.enabled` | Enable citation caching |
 | `caching.ttlMs` | Cache TTL in milliseconds |
-| `header` / `footer` | Branding — see `app-config.template.json` |
+| `header.topBar.*`, `footer.*` | Branding, read at build time. See the next section |
+
+### Landing page branding (header and footer)
+
+The header bar and the footer on the landing pages are **ARDC's own web components**: the ARDC mega-menu above the navbar, and the ARDC footer with its fixed RAiD quick links and ACN number. Both load scripts hosted by ARDC. They are not neutral, and the site has no neutral configurable header or footer yet (RAID-1036). A provider other than ARDC should leave both switched off.
+
+**All of these are read at build time.** They are baked into the static HTML, so editing `app-config.json` in a running container, on S3 or through `APP_CONFIG_URL` changes nothing visible. Rebuild the site after any change here.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `header.topBar.show` | `false` | `true` shows the ARDC mega-menu above the navbar and loads its script from ardc.edu.au |
+| `header.topBar.height` | empty | The height of the RAiD logo in the navbar, for example `"55px"` |
+| `footer.show` | `false` | `true` shows the ARDC footer and loads its script from ardc.edu.au |
+| `footer.links` | empty | Extra links shown in the footer's legal links, each `{ "label", "path" }`. Links whose `path` starts with `mailto:` are not shown |
+
+**To run the site without any ARDC header or footer** (the interim workaround until RAID-1036), set `header.topBar.show` and `footer.show` to `false`, and rebuild. `app-config.template.json` already has both set to `false`. The committed `public/app-config.json` has both set to `true`, which is ARDC's demo setup.
+
+**Settings that are in the template but are not read.** Editing these changes nothing. They are kept in the template and the types for now, and RAID-1036 will replace them:
+
+- `header.topBar.label` and `header.topBar.href`
+- `footer.main.logos` and `footer.main.text`
+- `footer.copyright`
+- `footer.showSocialLinks` and `footer.socialLinks`
+
+The footer's quick links ("About RAiD", "Request Support", "Contact the ARDC" and so on) are fixed in the site's source, not in config. "Request Support" goes to `services@ardc.edu.au` and "Contact the ARDC" to `contact@ardc.edu.au`.
 
 ### Secrets (environment variables only)
 
