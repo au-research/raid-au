@@ -136,9 +136,9 @@ DataCite can't undo either action:
 * A repository can only be deleted while it holds no DOIs.
 * Registered and findable DOIs can't be deleted.
 
-Before RAID-892, every branch pipeline run created 2 repositories, and the
-branch's tests minted DOIs into one of them. This left 555 repositories in
-ARDC's test account (ATHH), and DataCite asked us to stop.
+Before the DataCite stub was added, every branch pipeline run created 2
+repositories, and the branch's tests minted DOIs into one of them. This left
+555 repositories in ARDC's test account (ATHH), and DataCite asked us to stop.
 
 How the convention is applied:
 
@@ -158,8 +158,7 @@ How the convention is applied:
   real DataCite test API. If a new environment needs real DataCite, agree it
   with the RAiD team first.
 
-This is temporary. The mock API server proposed in RAID-812 will replace the
-stub.
+This is temporary. A planned mock DataCite API server will replace the stub.
 
 
 ## Database
