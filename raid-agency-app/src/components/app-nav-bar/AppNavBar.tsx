@@ -197,19 +197,21 @@ export const AppNavBar = () => {
                 height={header.logo.height}
                 style={{ width: "auto" }}
               />
-              <Typography
-                variant="subtitle1"
-                sx={{
-                  fontWeight: 600,
-                  // AppBar's default color="primary" sets text to its
-                  // contrastText (white) regardless of the backgroundColor
-                  // override above, which is invisible against white.
-                  color: theme.palette.mode === "dark" ? "white" : "text.primary",
-                  display: { xs: "none", sm: "block" },
-                }}
-              >
-                {header.title}
-              </Typography>
+              {header.title.trim() !== "" && (
+                <Typography
+                  variant="subtitle1"
+                  sx={{
+                    fontWeight: 600,
+                    // AppBar's default color="primary" sets text to its
+                    // contrastText (white) regardless of the backgroundColor
+                    // override above, which is invisible against white.
+                    color: theme.palette.mode === "dark" ? "white" : "text.primary",
+                    display: { xs: "none", sm: "block" },
+                  }}
+                >
+                  {header.title}
+                </Typography>
+              )}
             </Stack>
           </Link>
         </Stack>

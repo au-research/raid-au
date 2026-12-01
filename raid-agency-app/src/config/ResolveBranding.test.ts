@@ -154,7 +154,7 @@ describe("resolveBranding: shared state", () => {
     result.header.title = "Changed";
     result.footer.links.push({ label: "x", path: "https://example.org" });
 
-    expect(neutralBranding.header.title).toBe("RAiD");
+    expect(neutralBranding.header.title).toBe("");
     expect(neutralBranding.footer.links).toEqual([]);
   });
 });

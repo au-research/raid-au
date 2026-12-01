@@ -51,8 +51,11 @@ function AppContent() {
       disableGutters
       maxWidth={false}
       sx={{backgroundColor: theme.palette.mode === "dark" ? appTheme.palette.background?.dark : appTheme.palette.background?.default,
-      height: '100%',
-      minHeight: '100vh'
+      // A column that fills the window, so a page can push its footer to the
+      // bottom whatever the height of the header and banners above it.
+      display: 'flex',
+      flexDirection: 'column',
+      minHeight: '100dvh'
     }}>
       <NotificationProvider>
         <StrictMode>

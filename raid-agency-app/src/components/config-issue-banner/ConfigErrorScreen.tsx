@@ -36,12 +36,14 @@ export const ConfigErrorScreen = ({ error }: { error: unknown }) => {
               height={neutralBranding.header.logo.height}
               style={{ width: "auto" }}
             />
-            <Typography
-              variant="subtitle1"
-              sx={{ fontWeight: 600, color: "text.primary", display: { xs: "none", sm: "block" } }}
-            >
-              {neutralBranding.header.title}
-            </Typography>
+            {neutralBranding.header.title.trim() !== "" && (
+              <Typography
+                variant="subtitle1"
+                sx={{ fontWeight: 600, color: "text.primary", display: { xs: "none", sm: "block" } }}
+              >
+                {neutralBranding.header.title}
+              </Typography>
+            )}
           </Stack>
         </Toolbar>
       </AppBar>

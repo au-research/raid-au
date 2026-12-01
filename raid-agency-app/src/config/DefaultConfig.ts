@@ -49,7 +49,8 @@ export const defaultTheme: ThemeConfig = {
 export const neutralBranding: Branding = {
   theme: defaultTheme,
   header: {
-    title: "RAiD",
+    // No title: the logo already reads "RAiD", so a title beside it repeats it.
+    title: "",
     logo: {
       light: "/raid-logo-light.svg",
       dark: "/raid-logo-dark.svg",

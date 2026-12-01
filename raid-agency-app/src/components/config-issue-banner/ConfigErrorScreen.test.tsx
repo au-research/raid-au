@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { ConfigError } from "@/config";
 import { ConfigErrorScreen } from "./ConfigErrorScreen";
 
@@ -14,7 +14,8 @@ describe("ConfigErrorScreen", () => {
 
     const header = screen.getByTestId("config-error-header");
     const banner = screen.getByRole("alert");
-    expect(header).toHaveTextContent("RAiD");
+    expect(within(header).getByRole("img", { name: "RAiD" })).toBeInTheDocument();
+    expect(header.textContent).toBe("");
     expect(header).not.toHaveTextContent("ARDC Research Activity Identifier");
     expect(banner).toHaveTextContent("Missing: keycloak.url, apiBaseUrl.");
     // The banner sits directly under the header.

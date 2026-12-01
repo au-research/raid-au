@@ -92,10 +92,11 @@ describe("AppNavBar branding", () => {
     mockKeycloak.authenticated = false;
   });
 
-  it("shows the neutral title, logo and no mega menu by default", () => {
+  it("shows the neutral logo with no title beside it and no mega menu by default", () => {
     renderNavBar(NO_CONFIG_ISSUES);
 
-    expect(screen.getByText("RAiD")).toBeInTheDocument();
+    // The logo already reads "RAiD", so the only "RAiD" is its alt text.
+    expect(screen.queryByText("RAiD")).not.toBeInTheDocument();
     expect(screen.queryByText(/ARDC Research Activity Identifier/)).not.toBeInTheDocument();
     expect(screen.getByRole("img", { name: "RAiD" })).toHaveAttribute("src", "/raid-logo-light.svg");
     expect(screen.queryByTestId("mega-menu")).not.toBeInTheDocument();
