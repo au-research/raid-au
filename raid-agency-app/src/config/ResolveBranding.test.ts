@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   DEFAULT_LOGIN_THEME,
+  hasBrandingSettings,
   isCustomLoginTheme,
   resolveBranding,
 } from "./ResolveBranding";
@@ -209,5 +210,17 @@ describe("every documented branding field takes effect", () => {
     const unread = validated.filter((path) => !covered.has(path) && !containers.has(path));
 
     expect(unread).toEqual([]);
+  });
+});
+
+describe("hasBrandingSettings", () => {
+  it("is false when theme, header and footer are all empty", () => {
+    expect(hasBrandingSettings({ theme: {}, header: {}, footer: {} })).toBe(false);
+  });
+
+  it("is true when any one section has a setting", () => {
+    expect(hasBrandingSettings({ theme: {}, header: { title: "Agency" }, footer: {} })).toBe(true);
+    expect(hasBrandingSettings({ theme: { mode: "dark" }, header: {}, footer: {} })).toBe(true);
+    expect(hasBrandingSettings({ theme: {}, header: {}, footer: { variant: "ardc" } })).toBe(true);
   });
 });

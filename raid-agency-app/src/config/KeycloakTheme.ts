@@ -11,7 +11,7 @@
 
 import { Branding } from "./Appconfig";
 import { RuntimeConfig } from "./RuntimeConfig";
-import { resolveBranding } from "./ResolveBranding";
+import { hasBrandingSettings, isCustomLoginTheme, resolveBranding } from "./ResolveBranding";
 import { RawBranding } from "./SanitiseBranding";
 
 export type ThemeLookup =
@@ -65,18 +65,29 @@ export async function fetchLoginTheme(
 /**
  * Looks up the login theme and resolves the branding the app renders with.
  * A failed lookup gives the neutral branding and sets themeLookupFailed so the
- * app can tell people why.
+ * app can tell people why. A custom theme whose branding is not in
+ * app-config.json also gives the neutral branding, and missingBrandingTheme
+ * names the theme so the app can say so.
  */
 export async function resolveStartupBranding(
   raw: RawBranding,
   keycloak: RuntimeConfig["keycloak"]
-): Promise<{ branding: Branding; themeLookupFailed: boolean }> {
+): Promise<{
+  branding: Branding;
+  themeLookupFailed: boolean;
+  missingBrandingTheme?: string;
+}> {
   const lookup = await fetchLoginTheme(keycloak);
   if (!lookup.ok) {
     return { branding: resolveBranding(raw, null), themeLookupFailed: true };
   }
+  const missingBrandingTheme =
+    isCustomLoginTheme(lookup.loginTheme) && !hasBrandingSettings(raw)
+      ? lookup.loginTheme
+      : undefined;
   return {
     branding: resolveBranding(raw, lookup.loginTheme),
     themeLookupFailed: false,
+    missingBrandingTheme,
   };
 }

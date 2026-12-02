@@ -12,6 +12,7 @@ import {
   RuntimeConfig,
   RuntimeConfigProvider,
   ThemeLookupFailedProvider,
+  MissingBrandingThemeProvider,
 } from "@/config";
 import { AppNavBar } from "./AppNavBar";
 
@@ -56,18 +57,21 @@ const renderNavBar = (
   issues: ConfigIssues,
   themeLookupFailed = false,
   branding: Branding = neutralBranding,
-  mode: "light" | "dark" = "light"
+  mode: "light" | "dark" = "light",
+  missingBrandingTheme?: string
 ) =>
   render(
     <ThemeProvider theme={createTheme({ palette: { mode } })}>
       <RuntimeConfigProvider config={runtime}>
         <ConfigIssuesProvider issues={issues}>
           <ThemeLookupFailedProvider failed={themeLookupFailed}>
-            <BrandingProvider branding={branding}>
-              <MemoryRouter>
-                <AppNavBar />
-              </MemoryRouter>
-            </BrandingProvider>
+            <MissingBrandingThemeProvider theme={missingBrandingTheme}>
+              <BrandingProvider branding={branding}>
+                <MemoryRouter>
+                  <AppNavBar />
+                </MemoryRouter>
+              </BrandingProvider>
+            </MissingBrandingThemeProvider>
           </ThemeLookupFailedProvider>
         </ConfigIssuesProvider>
       </RuntimeConfigProvider>
@@ -211,6 +215,22 @@ describe("AppNavBar config warnings", () => {
     expect(banner).toHaveTextContent("We could not load this site's branding");
     expect(banner).toHaveTextContent("support@example.org");
     expect(stack?.firstElementChild).toBe(banner);
+  });
+
+  it("names the theme in a banner when its branding is missing from app-config.json", () => {
+    renderNavBar(NO_CONFIG_ISSUES, false, neutralBranding, "light", "surf-branding");
+
+    const banner = screen.getByRole("status");
+    const stack = screen.getByTestId("app-nav-bar").nextElementSibling;
+    expect(banner).toHaveTextContent("The branding for the theme surf-branding is missing from app-config.json");
+    expect(banner).toHaveTextContent("default RAiD look is shown");
+    expect(stack?.firstElementChild).toBe(banner);
+  });
+
+  it("shows no missing-branding banner when the theme has its branding", () => {
+    renderNavBar(NO_CONFIG_ISSUES);
+
+    expect(screen.queryByText(/is missing from app-config.json/)).not.toBeInTheDocument();
   });
 
   it("shows the branding banner before the config warning when both apply", () => {

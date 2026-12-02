@@ -25,11 +25,12 @@ import {
   useBranding,
   useConfigIssues,
   useRuntimeConfig,
+  useMissingBrandingTheme,
   useThemeLookupFailed,
 } from "@/config";
 import { MegaMenu } from "../mega-menu/mega-menu";
 import Banner from "../alert-notifications/banner/Banner";
-import { ConfigIssueBanner, ThemeLookupBanner } from "../config-issue-banner";
+import { ConfigIssueBanner, MissingBrandingBanner, ThemeLookupBanner } from "../config-issue-banner";
 import { ROUTES } from "@/constants/routes";
 
 // Links from header.navLinks in app-config.json. They are validated to be https
@@ -155,6 +156,7 @@ export const AppNavBar = () => {
   const { environment, supportEmail } = useRuntimeConfig();
   const configIssues = useConfigIssues();
   const themeLookupFailed = useThemeLookupFailed();
+  const missingBrandingTheme = useMissingBrandingTheme();
   const isProduction = environment === 'prod';
   const handleMenu = (event: React.MouseEvent<HTMLElement>) => {
     setAnchorEl(event.currentTarget);
@@ -233,6 +235,7 @@ export const AppNavBar = () => {
           />
         )}
       {themeLookupFailed && <ThemeLookupBanner supportEmail={supportEmail} />}
+      {missingBrandingTheme && <MissingBrandingBanner themeName={missingBrandingTheme} />}
       {hasConfigIssues(configIssues) && (
         <ConfigIssueBanner level="warning" issues={configIssues} />
       )}

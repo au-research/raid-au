@@ -99,6 +99,36 @@ describe("resolveStartupBranding", () => {
     expect(result.branding.header.title).toBe("Agency RAiD");
   });
 
+  it("names the theme when a custom theme has no branding in app-config.json", async () => {
+    stubFetch(async () => jsonResponse({ loginTheme: "surf-branding" }));
+    const empty: RawBranding = { theme: {}, header: {}, footer: {} };
+    const result = await resolveStartupBranding(empty, keycloak);
+    expect(result.themeLookupFailed).toBe(false);
+    expect(result.missingBrandingTheme).toBe("surf-branding");
+    expect(result.branding).toEqual(neutralBranding);
+  });
+
+  it("does not flag missing branding when the custom theme has some settings", async () => {
+    stubFetch(async () => jsonResponse({ loginTheme: "ardc-branding" }));
+    const result = await resolveStartupBranding(raw, keycloak);
+    expect(result.missingBrandingTheme).toBeUndefined();
+  });
+
+  it("does not flag missing branding for raid-custom, a null theme or a failed lookup", async () => {
+    const empty: RawBranding = { theme: {}, header: {}, footer: {} };
+
+    stubFetch(async () => jsonResponse({ loginTheme: "raid-custom" }));
+    expect((await resolveStartupBranding(empty, keycloak)).missingBrandingTheme).toBeUndefined();
+
+    stubFetch(async () => jsonResponse({ loginTheme: null }));
+    expect((await resolveStartupBranding(empty, keycloak)).missingBrandingTheme).toBeUndefined();
+
+    stubFetch(async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    expect((await resolveStartupBranding(empty, keycloak)).missingBrandingTheme).toBeUndefined();
+  });
+
   it("uses neutral branding for raid-custom with no failure", async () => {
     stubFetch(async () => jsonResponse({ loginTheme: "raid-custom" }));
     const result = await resolveStartupBranding(raw, keycloak);

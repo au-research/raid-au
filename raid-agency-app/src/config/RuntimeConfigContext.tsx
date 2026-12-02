@@ -85,6 +85,24 @@ export function useThemeLookupFailed(): boolean {
   return useContext(ThemeLookupFailedContext);
 }
 
+// The name of the realm's login theme when it is a custom theme but
+// app-config.json has no branding for it, so the app shows the neutral look
+// (RAID-1065). Undefined otherwise.
+const MissingBrandingThemeContext = createContext<string | undefined>(undefined);
+
+export const MissingBrandingThemeProvider: React.FC<{
+  theme: string | undefined;
+  children: React.ReactNode;
+}> = ({ theme, children }) => (
+  <MissingBrandingThemeContext.Provider value={theme}>
+    {children}
+  </MissingBrandingThemeContext.Provider>
+);
+
+export function useMissingBrandingTheme(): string | undefined {
+  return useContext(MissingBrandingThemeContext);
+}
+
 // The branding the app renders with: neutral, or the configured branding when
 // the realm uses a custom login theme. Phases 4 and 5 read it in the header
 // and footer.

@@ -33,6 +33,21 @@ export function isCustomLoginTheme(
 }
 
 /**
+ * True when the raw branding has at least one usable setting in its `theme`,
+ * `header` or `footer` section. The sections have already had unusable values
+ * removed, so an empty section means nothing was set (or nothing usable).
+ */
+export function hasBrandingSettings(raw: {
+  theme: object;
+  header: object;
+  footer: object;
+}): boolean {
+  return [raw.theme, raw.header, raw.footer].some(
+    (section) => Object.keys(section).length > 0
+  );
+}
+
+/**
  * Works out the branding the app renders, from the realm's login theme and the
  * raw app-config.json. This is a pure function: it makes no network call.
  *

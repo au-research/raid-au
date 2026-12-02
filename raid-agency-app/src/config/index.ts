@@ -18,6 +18,7 @@ export { defaultTheme, neutralBranding } from "./DefaultConfig";
 export {
   resolveBranding,
   isCustomLoginTheme,
+  hasBrandingSettings,
   DEFAULT_LOGIN_THEME,
 } from "./ResolveBranding";
 export { loadConfig } from "./Configloader";
@@ -33,6 +34,8 @@ export {
   useConfigIssues,
   ThemeLookupFailedProvider,
   useThemeLookupFailed,
+  MissingBrandingThemeProvider,
+  useMissingBrandingTheme,
   BrandingProvider,
   useBranding,
 } from "./RuntimeConfigContext";

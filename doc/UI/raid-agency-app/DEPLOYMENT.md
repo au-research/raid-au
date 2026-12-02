@@ -106,6 +106,7 @@ The answer is `{"loginTheme": "<name>"}` or `{"loginTheme": null}`. The app show
 |--------|--------------------|
 | `raid-custom` or `null` | The neutral look, with a simple footer showing the support address (and the contact address if set). The `theme`, `header` and `footer` sections of `app-config.json` are ignored. |
 | Any other theme, for example `ardc-branding` | The sections in `app-config.json`, merged over the neutral look. A field you leave out keeps its neutral value. |
+| Any other theme, but `app-config.json` has no `theme`, `header` or `footer` setting | The neutral look, plus a warning banner: "The branding for the theme `<name>` is missing from app-config.json, so the default RAiD look is shown." |
 | The lookup fails (network error, any non-2xx answer, a body that is not JSON, or no `loginTheme` field) | The neutral look, plus a warning banner: "We could not load this site's branding, so the default RAiD look is shown." The banner has a **Reload** button and the `supportEmail` address. |
 
 The theme endpoint is part of the Keycloak provider in `iam/`. Deploy it to the realm before you release a web app that depends on it. Until then, every visitor sees the failed lookup banner. The browser also logs a CORS error, because Keycloak's own 404 page has no CORS headers. The client's **Web origins** must include the web app's origin.
@@ -511,5 +512,9 @@ The app runs, but the listed features may not work. The banner appears under the
 **Amber banner: "We could not load this site's branding"**
 
 The app could not look up the realm's login theme, so it shows the neutral look. The configuration file is fine. Reload the page. If it continues, check that `{keycloak.url}/realms/{keycloak.realm}/theme?client_id={keycloak.clientId}` returns JSON from the browser, that Keycloak has the theme endpoint deployed, and that the client's **Web origins** include the web app's origin. On the login page the app pauses with a **Continue to log in** button so the banner can be read.
+
+**Amber banner: "The branding for the theme ... is missing from app-config.json"**
+
+The realm's login theme is not `raid-custom`, but `app-config.json` has no usable `theme`, `header` or `footer` setting, so the app shows the neutral look. Add the branding sections for your theme (see the examples in `app-config-examples/`), or set the realm's login theme to `raid-custom` if you want the neutral look. A file that sets even one of these settings does not raise this banner, and the settings you leave out keep their neutral values. On the login page the app pauses with a **Continue to log in** button so the banner can be read.
 
 **To fix a banner about `app-config.json`:** correct `app-config.json` for the environment using the steps above for your deployment type, then reload the page. No rebuild is needed.

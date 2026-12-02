@@ -19,6 +19,7 @@ import {
   setRuntimeConfig,
   RuntimeConfigProvider,
   ThemeLookupFailedProvider,
+  MissingBrandingThemeProvider,
   BrandingProvider,
   resolveStartupBranding,
 } from "./config";
@@ -62,7 +63,7 @@ async function bootstrap() {
   setRuntimeConfig(runtime);
   initKeycloakInstance(runtime.keycloak);
 
-  const { branding, themeLookupFailed } = await resolveStartupBranding(
+  const { branding, themeLookupFailed, missingBrandingTheme } = await resolveStartupBranding(
     rawBranding,
     runtime.keycloak
   );
@@ -73,12 +74,14 @@ async function bootstrap() {
     <RuntimeConfigProvider config={runtime}>
       <ConfigIssuesProvider issues={issues}>
         <ThemeLookupFailedProvider failed={themeLookupFailed}>
-          <BrandingProvider branding={branding}>
-            <ThemeProvider theme={theme}>
-              <CssBaseline />
-              <RouterProvider router={router} />
-            </ThemeProvider>
-          </BrandingProvider>
+          <MissingBrandingThemeProvider theme={missingBrandingTheme}>
+            <BrandingProvider branding={branding}>
+              <ThemeProvider theme={theme}>
+                <CssBaseline />
+                <RouterProvider router={router} />
+              </ThemeProvider>
+            </BrandingProvider>
+          </MissingBrandingThemeProvider>
         </ThemeLookupFailedProvider>
       </ConfigIssuesProvider>
     </RuntimeConfigProvider>

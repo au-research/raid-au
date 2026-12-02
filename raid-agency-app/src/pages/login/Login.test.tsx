@@ -6,6 +6,7 @@ import {
   ConfigIssuesProvider,
   NO_CONFIG_ISSUES,
   ThemeLookupFailedProvider,
+  MissingBrandingThemeProvider,
 } from "@/config";
 import { Login } from "./Login";
 
@@ -23,13 +24,19 @@ vi.mock("@/components/app-nav-bar", () => ({
   AppNavBar: () => <div data-testid="app-nav-bar" />,
 }));
 
-const renderLogin = (issues: ConfigIssues = NO_CONFIG_ISSUES, themeLookupFailed = false) =>
+const renderLogin = (
+  issues: ConfigIssues = NO_CONFIG_ISSUES,
+  themeLookupFailed = false,
+  missingBrandingTheme?: string
+) =>
   render(
     <ConfigIssuesProvider issues={issues}>
       <ThemeLookupFailedProvider failed={themeLookupFailed}>
-        <MemoryRouter>
-          <Login />
-        </MemoryRouter>
+        <MissingBrandingThemeProvider theme={missingBrandingTheme}>
+          <MemoryRouter>
+            <Login />
+          </MemoryRouter>
+        </MissingBrandingThemeProvider>
       </ThemeLookupFailedProvider>
     </ConfigIssuesProvider>
   );
@@ -39,6 +46,13 @@ describe("Login", () => {
     mockKeycloak.isInitialized = true;
     mockKeycloak.authenticated = false;
     mockKeycloak.login = vi.fn();
+  });
+
+  it("pauses on the login page when the theme's branding is missing from app-config.json", () => {
+    renderLogin(NO_CONFIG_ISSUES, false, "surf-branding");
+
+    expect(mockKeycloak.login).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Continue to log in" })).toBeInTheDocument();
   });
 
   it("sends a signed-out user straight to Keycloak when nothing needs reading", () => {
