@@ -27,7 +27,8 @@ class RaidApiClientTest {
 
     private static final String RAID = """
             {
-              "identifier": {"owner": {"servicePoint": 20000001}},
+              "identifier": {"id": "https://raid.org/10.82841/86bf1b6c", "owner": {"servicePoint": 20000001}},
+              "access": {"type": {"id": "https://vocabularies.coar-repositories.org/access_rights/c_abf2/"}},
               "title": [
                 {"text": "Alternative title", "type": {"id": "https://vocabulary.raid.org/title.type.schema/4"}},
                 {"text": "Coral reef resilience", "type": {"id": "https://vocabulary.raid.org/title.type.schema/5"}}
@@ -80,7 +81,26 @@ class RaidApiClientTest {
         assertThat(summary.toString()).doesNotContain("admin@reef", "tech@reef");
         assertThat(summary.contributorIds()).containsExactly(
                 "https://orcid.org/0000-0002-1825-0097", "https://orcid.org/0000-0001-5109-3700");
+        assertThat(summary.raidUrl()).isEqualTo("https://raid.org/10.82841/86bf1b6c");
+        assertThat(summary.open()).isTrue();
         server.verify();
+    }
+
+    @Test
+    @DisplayName("Embargoed RAiD: not open; a RAiD with no identifier URL has none")
+    void embargoedWithoutUrl() {
+        expectPermissions("{\"write\": true}");
+        server.expect(requestTo(BASE + "/raid/10.82841/86bf1b6c"))
+                .andRespond(withSuccess(RAID
+                        .replace("\"id\": \"https://raid.org/10.82841/86bf1b6c\", ", "")
+                        .replace("c_abf2", "c_f1cf"), MediaType.APPLICATION_JSON));
+        server.expect(requestTo(BASE + "/service-point/20000001"))
+                .andRespond(withSuccess(SERVICE_POINT, MediaType.APPLICATION_JSON));
+
+        final var summary = client.findEditableRaid(HANDLE, TOKEN);
+
+        assertThat(summary.open()).isFalse();
+        assertThat(summary.raidUrl()).isNull();
     }
 
     @Test

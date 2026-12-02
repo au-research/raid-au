@@ -37,4 +37,9 @@ public class WorkQueue {
     public void requestIdReplacement(final UUID invitationId) {
         workRepository.request(Kind.ID_REPLACEMENT, invitationId.toString(), clock.instant());
     }
+
+    /** Send this invitation's email once the RAiD's landing page is live, or the wait runs out. */
+    public void requestInvitationSend(final UUID invitationId) {
+        workRepository.request(Kind.INVITATION_SEND, invitationId.toString(), clock.instant());
+    }
 }

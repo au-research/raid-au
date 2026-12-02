@@ -160,8 +160,8 @@ class WorkQueueIntTest {
 
     private UUID invite(final String orcidId, final Instant expiresAt) {
         final var id = UUID.randomUUID();
-        invitationRepository.insert(id, UUID.randomUUID().toString().getBytes(), orcidId,
-                new RaidSummary(HANDLE, "Coral reef resilience", "Reef Research Institute", List.of(orcidId)),
+        InvitationFixtures.insertSent(invitationRepository, id, UUID.randomUUID().toString().getBytes(), orcidId,
+                new RaidSummary(HANDLE, "Coral reef resilience", "Reef Research Institute", List.of(orcidId), "https://raid.org/" + HANDLE, true),
                 expiresAt.minus(Duration.ofDays(14)), expiresAt);
         return id;
     }

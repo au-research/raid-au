@@ -43,11 +43,20 @@ and the updater answers straight away. The work itself is queued in the
 * RAiD changed: read the RAiD from the RAiD API and bring its ORCID entries
   in step. An embargoed RAiD is held back; it is written when the embargo
   ends and the RAiD is saved as open.
-* A researcher's status changed (invitation sent or expired, signed in, token
+* An invitation was registered: send its email once the RAiD's landing page
+  is live, so the title can link to it. The page is checked every
+  `ORCID_UPDATER_INVITATION_LANDING_PAGE_CHECK_INTERVAL` until it is live or
+  `ORCID_UPDATER_INVITATION_LANDING_PAGE_WAIT_LIMIT` has passed; then the
+  email is sent with the title as plain text. An embargoed RAiD's email is
+  sent at once, because its landing page does not show the title. Until the
+  email is sent, the address is stored encrypted; it is deleted when the
+  email is sent or the invitation expires. The link's expiry starts when the
+  email is sent.
+* A researcher's status changed (invitation registered or expired, signed in, token
   rejected by ORCID): set it in the RAiD API with `PUT /contributor/status`.
   On sign-in, every RAiD that names the researcher is written to ORCID.
 
-When the RAiD API or Keycloak can't be reached, the item is tried again,
+When the RAiD API, Keycloak or the mail server can't be reached, the item is tried again,
 waiting longer each time. After the last attempt it stays in `work_item`
 with `failed_at` and `failure` set, for operators, until the same RAiD or
 researcher is queued again.
@@ -125,11 +134,15 @@ required setting is missing, and the startup error names each one.
 | `ORCID_UPDATER_MAIL_FROM` | yes | Sender on the RA's own domain |
 | `ORCID_UPDATER_EMAIL_HASH_SECRET` | yes | Secret. Keys the email fingerprint kept for "Remember me" |
 | `ORCID_UPDATER_TOKEN_ENCRYPTION_KEY` | yes | Secret, at least 32 characters. Encrypts ORCID tokens and the updater's signing key at rest. Changing it makes stored tokens unreadable, and the updater creates a new signing key |
-| `ORCID_UPDATER_LINK_ENCRYPTION_KEY` | yes | Secret, at least 32 characters. Seals the email fingerprint inside invitation links |
+| `ORCID_UPDATER_LINK_ENCRYPTION_KEY` | yes | Secret, at least 32 characters. Seals the email fingerprint inside invitation links, and encrypts an invitation's address until its email is sent. Changing it while emails are waiting means those emails are never sent |
 | `ORCID_UPDATER_API_KEY` | yes | Secret. The RAiD API sends it as `X-Api-Key` |
 | `ORCID_UPDATER_APP_BASE_URL` | yes | The RA's RAiD app, e.g. `https://app.example.org`. Invitation links and the ORCID redirect URI point into it, and only its origin may call the updater from a browser (CORS) |
 | `ORCID_UPDATER_CONTACT_EMAIL` | yes | The RA's contact for researchers' privacy and deletion requests, returned to the app for its researcher pages. Not a service point contact |
-| `ORCID_UPDATER_INVITATION_EXPIRY` | no | Default `14d` |
+| `ORCID_UPDATER_INVITATION_EXPIRY` | no | Default `14d`. Counted from when the email is sent |
+| `ORCID_UPDATER_INVITATION_LANDING_PAGE_BASE_URL` | no | Default `https://raid.org/`. Only RAiD URLs under this base are fetched to check the landing page; for any other, the email is sent with the title as plain text |
+| `ORCID_UPDATER_INVITATION_LANDING_PAGE_CHECK_INTERVAL` | no | Default `15m`. Wait between checks of a landing page that is not live yet |
+| `ORCID_UPDATER_INVITATION_LANDING_PAGE_WAIT_LIMIT` | no | Default `3h`, counted from the invitation request. After this the email is sent with the title as plain text |
+| `ORCID_UPDATER_INVITATION_LANDING_PAGE_REQUEST_TIMEOUT` | no | Default `10s`. For each check of a landing page |
 | `ORCID_UPDATER_ORCID_WRITE_MAX_ATTEMPTS` | no | Default `3`. Attempts per ORCID write when ORCID returns 5xx or 429, or doesn't respond |
 | `ORCID_UPDATER_ORCID_WRITE_INITIAL_BACKOFF` | no | Default `2s`. Wait before the second attempt, doubled before each later one |
 | `ORCID_UPDATER_ROR_API_URL` | no | Default `https://api.ror.org/v2`. Looks up the RAiD owner's organisation, which ORCID requires on every entry |

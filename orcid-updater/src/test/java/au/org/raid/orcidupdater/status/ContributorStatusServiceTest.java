@@ -35,7 +35,7 @@ class ContributorStatusServiceTest {
     void setUp() {
         when(researcherRepository.findAccessToken(anyString())).thenReturn(Optional.empty());
         when(researcherRepository.isRevoked(anyString())).thenReturn(false);
-        when(invitationRepository.findPendingExpiry(anyString(), any())).thenReturn(Optional.empty());
+        when(invitationRepository.findPending(anyString(), any())).thenReturn(Optional.empty());
         when(invitationRepository.findOtherAuthenticatedOrcidId(anyString())).thenReturn(Optional.empty());
     }
 
@@ -44,7 +44,8 @@ class ContributorStatusServiceTest {
     }
 
     private void pending(final String id) {
-        when(invitationRepository.findPendingExpiry(id, NOW)).thenReturn(Optional.of(NOW.plus(Duration.ofDays(3))));
+        when(invitationRepository.findPending(id, NOW))
+                .thenReturn(Optional.of(new InvitationRepository.Pending(NOW.plus(Duration.ofDays(3)), true)));
     }
 
     @Nested
