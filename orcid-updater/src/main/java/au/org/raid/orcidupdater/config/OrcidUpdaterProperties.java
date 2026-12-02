@@ -161,6 +161,19 @@ public class OrcidUpdaterProperties {
         @Valid
         @NotNull
         private LandingPage landingPage = new LandingPage();
+        /**
+         * Wait before trying an email again after a service failure (mail server unreachable,
+         * refusing the updater's credentials, or failing temporarily). Tried until the invitation
+         * expires.
+         */
+        @NotNull
+        private Duration sendRetryInterval = Duration.ofMinutes(15);
+        /**
+         * Operators are alerted (health DOWN and an error log line) after this many service
+         * failures in a row. A rejected address is not a service failure.
+         */
+        @Min(1)
+        private int alertThreshold = 5;
     }
 
     /**

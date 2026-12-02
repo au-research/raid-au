@@ -45,7 +45,8 @@ info:
       updater, and repeating it changes nothing.
 
     Statuses use the RAiD API's existing `ContributorStatus` values
-    (Decision on RAID-974, 2026-10-23). AUTHENTICATION_FAILED is not used.
+    (Decision on RAID-974, 2026-10-23). AUTHENTICATION_FAILED means the
+    invitation email could not be sent.
   contact:
     name: "ARDC RAiD team"
     email: "contact@raid.org"
@@ -96,7 +97,19 @@ paths:
         the title as plain text after the configured wait limit. An
         embargoed RAiD's email is sent at once with a plain-text title. The
         single-use token is created, and the expiry starts, when the email is
-        sent. A failure to send does not change this response.
+        sent. A failure to send does not change this response; it shows in
+        the contributor's status instead:
+        * The mail server rejects the address: the status becomes
+          AUTHENTICATION_FAILED at once. A later save with a corrected address
+          sends a new invitation.
+        * The mail server is unreachable, refuses the updater's credentials or
+          fails temporarily: the email is tried again until the invitation
+          expires, and the status stays AWAITING_AUTHENTICATION. If it expires
+          unsent, the status becomes AUTHENTICATION_FAILED. Operators are
+          alerted when sending keeps failing.
+
+        Only a rejection while sending can be seen. A bounce the mail server
+        sends later, by email, does not change the status.
 
         The RAiD title, service point name and landing page URL in the email
         come from the RAiD API, not from this request.
@@ -535,12 +548,14 @@ components:
         A contributor's status, per person. Values are the RAiD API's
         existing `ContributorStatus` values.
         * AUTHENTICATED: the researcher authenticated and the updater holds a valid token.
-        * AWAITING_AUTHENTICATION: an invitation is pending.
+        * AWAITING_AUTHENTICATION: an invitation is pending, its email sent or waiting to be sent.
+        * AUTHENTICATION_FAILED: the newest invitation's email could not be sent: the address was rejected, or it expired unsent.
         * AUTHENTICATION_REVOKED: ORCID rejected the token; the researcher revoked access.
         * UNAUTHENTICATED: anything else, including no invitation, an expired invitation and data deleted on request.
       enum:
       - "AUTHENTICATED"
       - "AWAITING_AUTHENTICATION"
+      - "AUTHENTICATION_FAILED"
       - "AUTHENTICATION_REVOKED"
       - "UNAUTHENTICATED"
     InvitationRequest:

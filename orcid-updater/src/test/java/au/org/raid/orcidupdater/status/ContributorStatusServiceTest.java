@@ -90,6 +90,41 @@ class ContributorStatusServiceTest {
 
             assertThat(service.statusOf(ID)).isEqualTo(ContributorStatus.AUTHENTICATION_REVOKED);
         }
+
+        @Test
+        @DisplayName("Newest invitation could not be sent: AUTHENTICATION_FAILED")
+        void sendFailed() {
+            when(invitationRepository.newestSendFailed(ID)).thenReturn(true);
+
+            assertThat(service.statusOf(ID)).isEqualTo(ContributorStatus.AUTHENTICATION_FAILED);
+        }
+
+        @Test
+        @DisplayName("Revoked, then invited again and that email could not be sent: AUTHENTICATION_FAILED")
+        void revokedThenSendFailed() {
+            when(researcherRepository.isRevoked(ID)).thenReturn(true);
+            when(invitationRepository.newestSendFailed(ID)).thenReturn(true);
+
+            assertThat(service.statusOf(ID)).isEqualTo(ContributorStatus.AUTHENTICATION_FAILED);
+        }
+
+        @Test
+        @DisplayName("Send failed, then invited again: AWAITING_AUTHENTICATION while the new one is pending")
+        void sendFailedThenInvited() {
+            when(invitationRepository.newestSendFailed(ID)).thenReturn(true);
+            pending(ID);
+
+            assertThat(service.statusOf(ID)).isEqualTo(ContributorStatus.AWAITING_AUTHENTICATION);
+        }
+
+        @Test
+        @DisplayName("Token held: AUTHENTICATED, whatever happened to a later invitation")
+        void authenticatedOverFailed() {
+            authenticated(ID);
+            when(invitationRepository.newestSendFailed(ID)).thenReturn(true);
+
+            assertThat(service.statusOf(ID)).isEqualTo(ContributorStatus.AUTHENTICATED);
+        }
     }
 
     @Nested

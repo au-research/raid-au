@@ -6,8 +6,13 @@ import au.org.raid.orcidupdater.crypto.LinkCipher;
 import au.org.raid.orcidupdater.raidapi.RaidApiClient;
 import au.org.raid.orcidupdater.raidapi.RaidServiceClient;
 import au.org.raid.orcidupdater.raidapi.RaidSummary;
+import au.org.raid.orcidupdater.status.ContributorStatus;
+import au.org.raid.orcidupdater.status.ContributorStatusService;
 import au.org.raid.orcidupdater.work.WorkProcessor;
 import com.sun.net.httpserver.HttpServer;
+import jakarta.mail.Address;
+import jakarta.mail.SendFailedException;
+import jakarta.mail.internet.InternetAddress;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -53,6 +58,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -146,6 +152,8 @@ class InvitationFlowIntTest {
     private LinkCipher linkCipher;
     @Autowired
     private WorkProcessor workProcessor;
+    @Autowired
+    private ContributorStatusService statusService;
 
     @MockitoBean
     private RaidApiClient raidApiClient;
@@ -161,6 +169,8 @@ class InvitationFlowIntTest {
         jdbcTemplate.update("DELETE FROM orcid_updater.invitation");
         jdbcTemplate.update("DELETE FROM orcid_updater.work_item");
         jdbcTemplate.update("DELETE FROM orcid_updater.researcher");
+        jdbcTemplate.update("UPDATE orcid_updater.invitation_send_health SET consecutive_failures = 0, "
+                + "last_failure = NULL, last_failure_at = NULL, last_success_at = NULL");
         reset(mailSender);
         PAGE_BUILT.set(false);
         PAGE_REQUESTS.set(0);
@@ -367,10 +377,24 @@ class InvitationFlowIntTest {
         assertThat(invitationCount()).isEqualTo(2);
     }
 
+    /** What Spring reports when the mail server rejects the recipient at RCPT TO. */
+    private static MailSendException addressRejected() throws Exception {
+        final var rejected = new SendFailedException("Invalid Addresses",
+                new SendFailedException("550 5.1.1 <" + EMAIL + ">: Recipient address rejected"),
+                new Address[0], new Address[0], new Address[]{new InternetAddress(EMAIL)});
+        return new MailSendException(Map.of(new Object(), rejected));
+    }
+
+    private int consecutiveFailures() {
+        return jdbcTemplate.queryForObject(
+                "SELECT consecutive_failures FROM orcid_updater.invitation_send_health", Integer.class);
+    }
+
     @Test
-    @DisplayName("Mail server refuses: the request already succeeded; the invitation keeps waiting and the send is retried")
+    @DisplayName("Mail server unreachable: the invitation keeps waiting, tried again after the retry interval, one service failure")
     void mailFailureRetried() {
-        doThrow(new MailSendException("550 no such user " + EMAIL)).when(mailSender).send(any(SimpleMailMessage.class));
+        doThrow(new MailSendException("Mail server connection failed", new java.net.ConnectException("refused")))
+                .when(mailSender).send(any(SimpleMailMessage.class));
         PAGE_BUILT.set(true);
 
         final var response = invite(EMAIL);
@@ -380,11 +404,115 @@ class InvitationFlowIntTest {
         final var row = invitationRow();
         assertThat(row.get("sent_at")).isNull();
         assertThat(row.get("token_hash")).isNull();
+        assertThat(row.get("send_failed_at")).isNull();
         assertThat(row.get("email_encrypted")).isNotNull();
         final var item = jdbcTemplate.queryForMap(
-                "SELECT attempts, failure FROM orcid_updater.work_item WHERE kind = 'INVITATION_SEND'");
-        assertThat(item).containsEntry("attempts", 1);
-        assertThat((String) item.get("failure")).contains(HANDLE).doesNotContain(EMAIL);
+                "SELECT next_attempt_at, attempts, failed_at FROM orcid_updater.work_item WHERE kind = 'INVITATION_SEND'");
+        assertThat(((java.sql.Timestamp) item.get("next_attempt_at")).toInstant())
+                .isCloseTo(Instant.now().plus(Duration.ofMinutes(15)), within(Duration.ofMinutes(1)));
+        assertThat(item).containsEntry("attempts", 0).containsEntry("failed_at", null);
+        assertThat(consecutiveFailures()).isEqualTo(1);
+        assertThat(statusService.statusOf(ORCID_ID)).isEqualTo(ContributorStatus.AWAITING_AUTHENTICATION);
+
+        reset(mailSender);
+        runWorker();
+
+        assertThat(sentText()).contains(RAID_URL);
+        assertThat(consecutiveFailures()).isZero();
+    }
+
+    @Test
+    @DisplayName("Address rejected: AUTHENTICATION_FAILED, address deleted, status pushed, not retried, no service failure")
+    void addressRejectedFails() throws Exception {
+        doThrow(addressRejected()).when(mailSender).send(any(SimpleMailMessage.class));
+        PAGE_BUILT.set(true);
+        invite(EMAIL);
+
+        runWorker();
+
+        final var row = invitationRow();
+        assertThat(row.get("send_failed_at")).isNotNull();
+        assertThat(row.get("sent_at")).isNull();
+        assertThat(row.get("email_encrypted")).isNull();
+        assertThat(workItems()).containsExactly("STATUS");
+        assertThat(statusService.statusOf(ORCID_ID)).isEqualTo(ContributorStatus.AUTHENTICATION_FAILED);
+        assertThat(consecutiveFailures()).isZero();
+
+        runWorker();
+        verify(raidServiceClient, atLeastOnce())
+                .updateContributorStatus(ORCID_ID, ContributorStatus.AUTHENTICATION_FAILED);
+    }
+
+    @Test
+    @DisplayName("Invited again after a rejected address: a new invitation is queued and the status is waiting again")
+    void inviteAgainAfterFailure() throws Exception {
+        doThrow(addressRejected()).when(mailSender).send(any(SimpleMailMessage.class));
+        PAGE_BUILT.set(true);
+        invite(EMAIL);
+        runWorker();
+        reset(mailSender);
+
+        final var response = invite("corrected@example.edu");
+
+        assertThat(response.getBody()).containsEntry("emailQueued", true);
+        assertThat(invitationCount()).isEqualTo(2);
+        assertThat(statusService.statusOf(ORCID_ID)).isEqualTo(ContributorStatus.AWAITING_AUTHENTICATION);
+    }
+
+    @Test
+    @DisplayName("Invitation expires before its email could be sent: AUTHENTICATION_FAILED")
+    void expiresUnsent() {
+        invite(EMAIL);
+        jdbcTemplate.update("UPDATE orcid_updater.invitation SET expires_at = now() - interval '1 minute'");
+
+        workProcessor.processDue();
+
+        assertThat(invitationRow().get("send_failed_at")).isNotNull();
+        assertThat(statusService.statusOf(ORCID_ID)).isEqualTo(ContributorStatus.AUTHENTICATION_FAILED);
+    }
+
+    @Test
+    @DisplayName("Sent invitation expires unused: UNAUTHENTICATED, not failed")
+    void expiresSent() {
+        invite(EMAIL);
+        PAGE_BUILT.set(true);
+        runWorker();
+        jdbcTemplate.update("UPDATE orcid_updater.invitation SET expires_at = now() - interval '1 minute'");
+
+        workProcessor.processDue();
+
+        assertThat(invitationRow().get("send_failed_at")).isNull();
+        assertThat(statusService.statusOf(ORCID_ID)).isEqualTo(ContributorStatus.UNAUTHENTICATED);
+    }
+
+    @Test
+    @DisplayName("Five service failures in a row: health DOWN, liveness and readiness still UP; the next accepted email clears it")
+    void alertsAfterConsecutiveFailures() {
+        doThrow(new MailSendException("Mail server connection failed", new java.net.ConnectException("refused")))
+                .when(mailSender).send(any(SimpleMailMessage.class));
+        PAGE_BUILT.set(true);
+        invite(EMAIL);
+
+        for (var attempt = 1; attempt <= 4; attempt++) {
+            runWorker();
+        }
+        assertThat(restTemplate.getForEntity("/actuator/health", Map.class).getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        runWorker();
+
+        assertThat(consecutiveFailures()).isEqualTo(5);
+        final var health = restTemplate.getForEntity("/actuator/health", Map.class);
+        assertThat(health.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(health.getBody()).containsEntry("status", "DOWN");
+        assertThat(restTemplate.getForEntity("/actuator/health/liveness", Map.class).getStatusCode())
+                .isEqualTo(HttpStatus.OK);
+        assertThat(restTemplate.getForEntity("/actuator/health/readiness", Map.class).getStatusCode())
+                .isEqualTo(HttpStatus.OK);
+
+        reset(mailSender);
+        runWorker();
+
+        assertThat(restTemplate.getForEntity("/actuator/health", Map.class).getStatusCode()).isEqualTo(HttpStatus.OK);
     }
 
     @Test
@@ -440,6 +568,17 @@ class InvitationFlowIntTest {
 
         assertThat(noToken).hasMessageContaining("invitation_sent_has_token");
         assertThat(keepsAddress).hasMessageContaining("invitation_sent_forgets_email");
+    }
+
+    @Test
+    @DisplayName("An invitation that failed to send was never sent, and never keeps the address")
+    void failedConstraint() {
+        invite(EMAIL);
+
+        final var keepsAddress = org.assertj.core.api.Assertions.catchThrowable(() ->
+                jdbcTemplate.update("UPDATE orcid_updater.invitation SET send_failed_at = now()"));
+
+        assertThat(keepsAddress).hasMessageContaining("invitation_failed_is_unsent");
     }
 
     @Test

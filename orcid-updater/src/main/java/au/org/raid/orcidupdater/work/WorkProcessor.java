@@ -1,7 +1,6 @@
 package au.org.raid.orcidupdater.work;
 
 import au.org.raid.orcidupdater.config.OrcidUpdaterProperties;
-import au.org.raid.orcidupdater.invitation.EmailDeliveryException;
 import au.org.raid.orcidupdater.invitation.InvitationSendService;
 import au.org.raid.orcidupdater.orcid.OrcidRaid;
 import au.org.raid.orcidupdater.orcid.OrcidWriter;
@@ -76,7 +75,7 @@ public class WorkProcessor {
                 }
             }
             workRepository.complete(item);
-        } catch (final RaidApiUnavailableException | ServiceTokenException | EmailDeliveryException e) {
+        } catch (final RaidApiUnavailableException | ServiceTokenException e) {
             retryLater(item, e.getMessage());
         } catch (final RuntimeException e) {
             // unexpected: the message could hold anything, so only the type is stored
