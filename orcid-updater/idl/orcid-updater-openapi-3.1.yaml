@@ -72,8 +72,10 @@ paths:
       summary: "Invite a contributor to authenticate their ORCID iD"
       description: |
         Called by the app after the RAiD has been saved. The email is never
-        sent to the RAiD API and is not stored by the updater: it is used to
-        send the invitation and to compute a keyed hash (HMAC-SHA-256).
+        sent to the RAiD API. It is used to send the invitation and to compute
+        a keyed hash (HMAC-SHA-256). Until the invitation email is sent, the
+        updater stores it encrypted; it is deleted when the email is sent or
+        the invitation expires.
 
         The updater checks, in order:
         1. The caller can edit the RAiD (`write` from the RAiD API's
@@ -85,11 +87,19 @@ paths:
         4. An unexpired invitation for this iD is already pending. If so, no
            new email is sent (one invitation per researcher while the link
            is valid) and the status is AWAITING_AUTHENTICATION.
-        5. Otherwise, a single-use token is created and the email is sent.
-           Status AWAITING_AUTHENTICATION is pushed to the RAiD API.
+        5. Otherwise, the invitation is stored and its email is queued
+           (`emailQueued` true, `expiresAt` null). Status
+           AWAITING_AUTHENTICATION is pushed to the RAiD API.
 
-        The RAiD title and service point name in the email come from the
-        RAiD API, not from this request.
+        The email is sent in the background once the RAiD's landing page
+        (its identifier URL) is live, so the title can link to it, or with
+        the title as plain text after the configured wait limit. An
+        embargoed RAiD's email is sent at once with a plain-text title. The
+        single-use token is created, and the expiry starts, when the email is
+        sent. A failure to send does not change this response.
+
+        The RAiD title, service point name and landing page URL in the email
+        come from the RAiD API, not from this request.
       security:
       - userBearer: []
       requestBody:
@@ -100,7 +110,7 @@ paths:
               $ref: "#/components/schemas/InvitationRequest"
       responses:
         200:
-          description: "Invitation sent, already pending, or matched to a researcher who ticked \"Remember me\"."
+          description: "Invitation queued, already pending, or matched to a researcher who ticked \"Remember me\"."
           content:
             application/json:
               schema:
@@ -115,14 +125,6 @@ paths:
           $ref: "#/components/responses/RaidNotFound"
         422:
           description: "The ORCID iD is not a contributor on the RAiD."
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        502:
-          description: |
-            The invitation email could not be sent (`code` is
-            EMAIL_DELIVERY_FAILED). No pending invitation remains.
           content:
             application/problem+json:
               schema:
@@ -564,7 +566,7 @@ components:
       required:
       - "contributorId"
       - "status"
-      - "emailSent"
+      - "emailQueued"
       properties:
         contributorId:
           $ref: "#/components/schemas/OrcidIdUrl"
@@ -574,14 +576,21 @@ components:
             authenticated iD.
         status:
           $ref: "#/components/schemas/ContributorStatus"
-        emailSent:
+        emailQueued:
           type: "boolean"
+          description: |
+            True when this request queued a new invitation email. False when
+            an invitation was already pending or the researcher was matched
+            by "Remember me".
         expiresAt:
           type:
           - "string"
           - "null"
           format: "date-time"
-          description: "When the pending invitation expires. Null unless the status is AWAITING_AUTHENTICATION."
+          description: |
+            When the pending invitation expires. Null unless the status is
+            AWAITING_AUTHENTICATION, and null until the invitation email has
+            been sent, because the expiry starts at the send.
     RaidChangedNotification:
       type: "object"
       additionalProperties: false
@@ -837,4 +846,4 @@ components:
           type: "string"
         code:
           type: "string"
-          description: "Machine-readable error code, for example EMAIL_DELIVERY_FAILED."
+          description: "Machine-readable error code, for example NOT_A_CONTRIBUTOR."

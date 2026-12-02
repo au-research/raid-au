@@ -4,7 +4,11 @@ import au.org.raid.orcidupdater.crypto.EmailHasher;
 import au.org.raid.orcidupdater.crypto.InvitationLinkToken;
 import au.org.raid.orcidupdater.crypto.LinkCipher;
 import au.org.raid.orcidupdater.raidapi.RaidApiClient;
+import au.org.raid.orcidupdater.raidapi.RaidServiceClient;
 import au.org.raid.orcidupdater.raidapi.RaidSummary;
+import au.org.raid.orcidupdater.work.WorkProcessor;
+import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -31,14 +35,22 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.clearInvocations;
@@ -50,8 +62,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * RAID-1002 invitations against a real PostgreSQL. The RAiD API, Keycloak and the mail server are
- * stubbed; the database, transactions, advisory lock and crypto are real.
+ * Invitations against a real PostgreSQL and a stubbed landing page host.
+ * The RAiD API, Keycloak and the mail server are stubbed; the database, transactions, advisory
+ * lock, crypto, work queue and landing page requests are real. The worker is driven by the test.
  */
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -61,9 +74,42 @@ class InvitationFlowIntTest {
     private static final String ORCID_ID = "https://orcid.org/0000-0002-1825-0097";
     private static final String EMAIL = "researcher@example.edu";
 
+    /** The landing page host: answers 200 with an empty page until the page is "built". */
+    private static final HttpServer PAGES = startPages();
+    private static final AtomicBoolean PAGE_BUILT = new AtomicBoolean();
+    private static final AtomicInteger PAGE_REQUESTS = new AtomicInteger();
+    private static final String PAGES_BASE = "http://127.0.0.1:" + PAGES.getAddress().getPort() + "/";
+    private static final String RAID_URL = PAGES_BASE + HANDLE;
+
     @Container
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16.8")
             .withDatabaseName("orcid_updater").withUsername("orcid_updater").withPassword("supersecret");
+
+    private static HttpServer startPages() {
+        try {
+            final var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            server.createContext("/", exchange -> {
+                PAGE_REQUESTS.incrementAndGet();
+                final var page = PAGE_BUILT.get()
+                        ? "<html><head><title>Coral reef resilience — RAiD " + HANDLE + "</title></head></html>"
+                        : "<html><head><title>main</title></head></html>";
+                final var bytes = page.getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, bytes.length);
+                try (var out = exchange.getResponseBody()) {
+                    out.write(bytes);
+                }
+            });
+            server.start();
+            return server;
+        } catch (final IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    @AfterAll
+    static void stopPages() {
+        PAGES.stop(0);
+    }
 
     @DynamicPropertySource
     static void properties(final DynamicPropertyRegistry registry) {
@@ -85,7 +131,8 @@ class InvitationFlowIntTest {
         registry.add("orcid-updater.api-key", () -> "int-test-api-key");
         registry.add("orcid-updater.app-base-url", () -> "https://app.example.org");
         registry.add("orcid-updater.contact-email", () -> "privacy@example.org");
-        // these tests drive the work queue themselves, or not at all
+        registry.add("orcid-updater.invitation.landing-page.base-url", () -> PAGES_BASE);
+        // these tests drive the work queue themselves
         registry.add("orcid-updater.work.enabled", () -> "false");
     }
 
@@ -97,9 +144,13 @@ class InvitationFlowIntTest {
     private EmailHasher emailHasher;
     @Autowired
     private LinkCipher linkCipher;
+    @Autowired
+    private WorkProcessor workProcessor;
 
     @MockitoBean
     private RaidApiClient raidApiClient;
+    @MockitoBean
+    private RaidServiceClient raidServiceClient;
     @MockitoBean
     private JavaMailSender mailSender;
     @MockitoBean
@@ -111,11 +162,17 @@ class InvitationFlowIntTest {
         jdbcTemplate.update("DELETE FROM orcid_updater.work_item");
         jdbcTemplate.update("DELETE FROM orcid_updater.researcher");
         reset(mailSender);
+        PAGE_BUILT.set(false);
+        PAGE_REQUESTS.set(0);
         when(jwtDecoder.decode(anyString())).thenAnswer(call -> Jwt.withTokenValue(call.getArgument(0))
                 .header("alg", "none").subject("minter").issuedAt(Instant.now())
                 .expiresAt(Instant.now().plusSeconds(300)).build());
-        when(raidApiClient.findEditableRaid(HANDLE, "minter-token")).thenReturn(
-                new RaidSummary(HANDLE, "Coral reef resilience", "Reef Research Institute", List.of(ORCID_ID)));
+        raidIs(true);
+    }
+
+    private void raidIs(final boolean open) {
+        when(raidApiClient.findEditableRaid(HANDLE, "minter-token")).thenReturn(new RaidSummary(HANDLE,
+                "Coral reef resilience", "Reef Research Institute", List.of(ORCID_ID), RAID_URL, open));
     }
 
     private ResponseEntity<Map> invite(final String email) {
@@ -128,92 +185,206 @@ class InvitationFlowIntTest {
         return restTemplate.exchange("/invitations", HttpMethod.POST, new HttpEntity<>(body, headers), Map.class);
     }
 
+    /** Runs the worker once, with every queued item due now. */
+    private void runWorker() {
+        jdbcTemplate.update("UPDATE orcid_updater.work_item SET next_attempt_at = now() - interval '1 second'");
+        workProcessor.processDue();
+    }
+
     private int invitationCount() {
         return jdbcTemplate.queryForObject("SELECT count(*) FROM orcid_updater.invitation", Integer.class);
     }
 
-    private String sentLink() {
+    private Map<String, Object> invitationRow() {
+        return jdbcTemplate.queryForMap("SELECT * FROM orcid_updater.invitation WHERE orcid_id = ?", ORCID_ID);
+    }
+
+    private List<String> workItems() {
+        return jdbcTemplate.queryForList("SELECT kind FROM orcid_updater.work_item ORDER BY kind", String.class);
+    }
+
+    private String sentText() {
         final var captor = ArgumentCaptor.forClass(SimpleMailMessage.class);
         verify(mailSender).send(captor.capture());
-        final var text = captor.getValue().getText();
+        assertThat(captor.getValue().getTo()).containsExactly(EMAIL);
+        return captor.getValue().getText();
+    }
+
+    private static String link(final String text) {
         final var start = text.indexOf("https://app.example.org/invitations/");
         return text.substring(start, text.indexOf('\n', start));
     }
 
     @Test
-    @DisplayName("New invitation: one row, one email, and the link opens against the stored token hash")
+    @DisplayName("New invitation: stored waiting with no link token, send queued, no email yet, no expiry returned")
     void newInvitation() {
-        final var response = invite("Researcher@Example.EDU");
+        final var response = invite("researcher@example.edu");
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(response.getBody()).containsEntry("status", "AWAITING_AUTHENTICATION").containsEntry("emailSent", true);
-        assertThat(invitationCount()).isEqualTo(1);
-
-        final var link = sentLink();
-        final var token = InvitationLinkToken.parse(link.substring(link.lastIndexOf('/') + 1)).orElseThrow();
-        final var stored = jdbcTemplate.queryForObject(
-                "SELECT token_hash FROM orcid_updater.invitation WHERE orcid_id = ?", byte[].class, ORCID_ID);
-        assertThat(stored).isEqualTo(token.lookupHash());
-        assertThat(linkCipher.decrypt(token.sealedEmailHash(), token.random())).contains(emailHasher.hash(EMAIL));
-        // the worker pushes AWAITING_AUTHENTICATION to the RAiD API
-        assertThat(jdbcTemplate.queryForList("SELECT kind || ':' || item_key FROM orcid_updater.work_item", String.class))
-                .containsExactly("STATUS:" + ORCID_ID);
+        assertThat(response.getBody()).containsEntry("status", "AWAITING_AUTHENTICATION")
+                .containsEntry("emailQueued", true).containsEntry("expiresAt", null);
+        final var row = invitationRow();
+        assertThat(row.get("token_hash")).isNull();
+        assertThat(row.get("sent_at")).isNull();
+        assertThat(row.get("email_encrypted")).isNotNull();
+        assertThat(workItems()).containsExactly("INVITATION_SEND", "STATUS");
+        verify(mailSender, never()).send(any(SimpleMailMessage.class));
     }
 
     @Test
-    @DisplayName("Neither the email nor its fingerprint is stored anywhere for a pending invitation")
-    void nothingAboutTheEmailStored() {
+    @DisplayName("Landing page not built yet (200 with an empty page): no email, checked again after the interval")
+    void waitsForLandingPage() {
         invite(EMAIL);
 
-        final var dump = jdbcTemplate.queryForList("SELECT row_to_json(i)::text FROM orcid_updater.invitation i", String.class);
-        assertThat(dump).hasSize(1);
-        assertThat(dump.get(0)).doesNotContainIgnoringCase("researcher").doesNotContain("example.edu");
-        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM orcid_updater.researcher", Integer.class)).isZero();
+        runWorker();
 
-        // and no column could hold the fingerprint: the hex of it appears nowhere
+        assertThat(PAGE_REQUESTS).hasValue(1);
+        verify(mailSender, never()).send(any(SimpleMailMessage.class));
+        final var next = jdbcTemplate.queryForMap(
+                "SELECT next_attempt_at, attempts, failure FROM orcid_updater.work_item WHERE kind = 'INVITATION_SEND'");
+        assertThat(((java.sql.Timestamp) next.get("next_attempt_at")).toInstant())
+                .isCloseTo(Instant.now().plus(Duration.ofMinutes(15)), within(Duration.ofMinutes(1)));
+        // waiting is not a failure
+        assertThat(next).containsEntry("attempts", 0).containsEntry("failure", null);
+    }
+
+    @Test
+    @DisplayName("Landing page live: email sent with the title linked; token issued, address deleted, expiry from the send")
+    void sendsOnceLive() {
+        invite(EMAIL);
+        runWorker();
+        PAGE_BUILT.set(true);
+
+        runWorker();
+
+        final var text = sentText();
+        assertThat(text).contains("\"Coral reef resilience\"", "About the project: " + RAID_URL);
+        final var link = link(text);
+        final var token = InvitationLinkToken.parse(link.substring(link.lastIndexOf('/') + 1)).orElseThrow();
+        final var row = invitationRow();
+        assertThat(row.get("token_hash")).isEqualTo(token.lookupHash());
+        assertThat(linkCipher.decrypt(token.sealedEmailHash(), token.random())).contains(emailHasher.hash(EMAIL));
+        assertThat(row.get("email_encrypted")).isNull();
+        assertThat(row.get("title_linked")).isEqualTo(true);
+        final var sentAt = ((java.sql.Timestamp) row.get("sent_at")).toInstant();
+        assertThat(((java.sql.Timestamp) row.get("expires_at")).toInstant()).isEqualTo(sentAt.plus(Duration.ofDays(14)));
+        assertThat(workItems()).doesNotContain("INVITATION_SEND");
+
+        // the link now works
+        final var opened = restTemplate.getForEntity("/invitations/" + link.substring(link.lastIndexOf('/') + 1), Map.class);
+        assertThat(opened.getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
+    @Test
+    @DisplayName("Landing page still not live at the wait limit: sent with the title as plain text and the sign-in link")
+    void sendsAtLimit() {
+        invite(EMAIL);
+        jdbcTemplate.update("UPDATE orcid_updater.invitation SET created_at = now() - interval '3 hours 1 minute'");
+
+        runWorker();
+
+        final var text = sentText();
+        assertThat(text).contains("\"Coral reef resilience\"", "https://app.example.org/invitations/")
+                .doesNotContain(RAID_URL);
+        assertThat(invitationRow().get("title_linked")).isEqualTo(false);
+    }
+
+    @Test
+    @DisplayName("Embargoed RAiD: sent straight away with the title as plain text; the landing page is not requested")
+    void embargoed() {
+        raidIs(false);
+        invite(EMAIL);
+
+        runWorker();
+
+        assertThat(sentText()).doesNotContain(RAID_URL);
+        assertThat(PAGE_REQUESTS).hasValue(0);
+    }
+
+    @Test
+    @DisplayName("The address is stored only encrypted while waiting, and not at all once sent")
+    void addressOnlyEncrypted() {
+        invite(EMAIL);
         final var fingerprintHex = jdbcTemplate.queryForObject("SELECT encode(?::bytea, 'hex')", String.class,
                 (Object) emailHasher.hash(EMAIL));
-        assertThat(dump.get(0)).doesNotContain(fingerprintHex);
+        final var addressHex = jdbcTemplate.queryForObject("SELECT encode(convert_to(?, 'UTF8'), 'hex')", String.class,
+                EMAIL);
+
+        final var waiting = jdbcTemplate.queryForObject(
+                "SELECT row_to_json(i)::text FROM orcid_updater.invitation i", String.class);
+        assertThat(waiting).doesNotContainIgnoringCase("researcher").doesNotContain("example.edu")
+                .doesNotContain(fingerprintHex).doesNotContain(addressHex);
+
+        PAGE_BUILT.set(true);
+        runWorker();
+
+        assertThat(invitationRow().get("email_encrypted")).isNull();
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM orcid_updater.researcher", Integer.class)).isZero();
     }
 
     @Test
-    @DisplayName("Second save while the link is valid: no second email or row")
+    @DisplayName("Unsent invitation expires: the encrypted address is deleted")
+    void expiryDeletesAddress() {
+        invite(EMAIL);
+        jdbcTemplate.update("UPDATE orcid_updater.invitation SET expires_at = now() - interval '1 minute'");
+
+        workProcessor.processDue();
+
+        assertThat(invitationRow().get("email_encrypted")).isNull();
+        verify(mailSender, never()).send(any(SimpleMailMessage.class));
+    }
+
+    @Test
+    @DisplayName("Second save while the first is waiting or sent: no second email or row")
     void onePerPerson() {
         invite(EMAIL);
+
+        final var whileWaiting = invite(EMAIL);
+        assertThat(whileWaiting.getBody()).containsEntry("emailQueued", false).containsEntry("expiresAt", null);
+
+        PAGE_BUILT.set(true);
+        runWorker();
         clearInvocations(mailSender);
 
-        final var second = invite(EMAIL);
+        final var afterSend = invite(EMAIL);
+        assertThat(afterSend.getBody()).containsEntry("emailQueued", false);
+        assertThat(afterSend.getBody().get("expiresAt")).isNotNull();
 
-        assertThat(second.getBody()).containsEntry("status", "AWAITING_AUTHENTICATION").containsEntry("emailSent", false);
+        runWorker();
         verify(mailSender, never()).send(any(SimpleMailMessage.class));
         assertThat(invitationCount()).isEqualTo(1);
     }
 
     @Test
-    @DisplayName("Expired invitation: the next save sends a new one")
+    @DisplayName("Expired invitation: the next save queues a new one")
     void expiredGetsANewOne() {
         invite(EMAIL);
         jdbcTemplate.update("UPDATE orcid_updater.invitation SET expires_at = now() - interval '1 minute'");
-        clearInvocations(mailSender);
 
         final var response = invite(EMAIL);
 
-        assertThat(response.getBody()).containsEntry("emailSent", true);
-        verify(mailSender, times(1)).send(any(SimpleMailMessage.class));
+        assertThat(response.getBody()).containsEntry("emailQueued", true);
         assertThat(invitationCount()).isEqualTo(2);
     }
 
     @Test
-    @DisplayName("Email cannot be sent: 502 EMAIL_DELIVERY_FAILED and no pending invitation remains")
-    void emailFailureRollsBack() {
+    @DisplayName("Mail server refuses: the request already succeeded; the invitation keeps waiting and the send is retried")
+    void mailFailureRetried() {
         doThrow(new MailSendException("550 no such user " + EMAIL)).when(mailSender).send(any(SimpleMailMessage.class));
+        PAGE_BUILT.set(true);
 
         final var response = invite(EMAIL);
+        runWorker();
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY);
-        assertThat(response.getBody()).containsEntry("code", "EMAIL_DELIVERY_FAILED");
-        assertThat(response.getBody().toString()).doesNotContain(EMAIL);
-        assertThat(invitationCount()).isZero();
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        final var row = invitationRow();
+        assertThat(row.get("sent_at")).isNull();
+        assertThat(row.get("token_hash")).isNull();
+        assertThat(row.get("email_encrypted")).isNotNull();
+        final var item = jdbcTemplate.queryForMap(
+                "SELECT attempts, failure FROM orcid_updater.work_item WHERE kind = 'INVITATION_SEND'");
+        assertThat(item).containsEntry("attempts", 1);
+        assertThat((String) item.get("failure")).contains(HANDLE).doesNotContain(EMAIL);
     }
 
     @Test
@@ -226,13 +397,13 @@ class InvitationFlowIntTest {
         final var response = invite("RESEARCHER@example.edu");
 
         assertThat(response.getBody()).containsEntry("contributorId", authenticatedId)
-                .containsEntry("status", "AUTHENTICATED").containsEntry("emailSent", false);
+                .containsEntry("status", "AUTHENTICATED").containsEntry("emailQueued", false);
         verify(mailSender, never()).send(any(SimpleMailMessage.class));
         assertThat(invitationCount()).isZero();
     }
 
     @Test
-    @DisplayName("Two saves at the same moment: one email and one row")
+    @DisplayName("Two saves at the same moment: one row, one email")
     void concurrentSaves() throws Exception {
         final var start = new CountDownLatch(1);
         final Callable<ResponseEntity<Map>> save = () -> {
@@ -251,8 +422,24 @@ class InvitationFlowIntTest {
             executor.shutdownNow();
         }
 
+        PAGE_BUILT.set(true);
+        runWorker();
         verify(mailSender, times(1)).send(any(SimpleMailMessage.class));
         assertThat(invitationCount()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("A sent invitation always has a token, and never keeps the address")
+    void sentConstraints() {
+        invite(EMAIL);
+
+        final var noToken = org.assertj.core.api.Assertions.catchThrowable(() ->
+                jdbcTemplate.update("UPDATE orcid_updater.invitation SET sent_at = now(), email_encrypted = NULL"));
+        final var keepsAddress = org.assertj.core.api.Assertions.catchThrowable(() ->
+                jdbcTemplate.update("UPDATE orcid_updater.invitation SET sent_at = now(), token_hash = '\\x01'"));
+
+        assertThat(noToken).hasMessageContaining("invitation_sent_has_token");
+        assertThat(keepsAddress).hasMessageContaining("invitation_sent_forgets_email");
     }
 
     @Test

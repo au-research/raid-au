@@ -31,8 +31,8 @@ management:
       probes:
         enabled: true
   health:
-    # An SMTP outage must not mark the updater unhealthy and get it restarted: invitations report
-    # the email failure to the caller instead (RAID-975 "Invitation email cannot be sent").
+    # An SMTP outage must not mark the updater unhealthy and get it restarted: invitation emails
+    # are sent in the background and a failed send is tried again later.
     mail:
       enabled: false
 

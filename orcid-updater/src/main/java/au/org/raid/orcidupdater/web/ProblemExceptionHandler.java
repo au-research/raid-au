@@ -3,7 +3,6 @@ package au.org.raid.orcidupdater.web;
 import au.org.raid.orcidupdater.deletion.OrcidUnavailableException;
 import au.org.raid.orcidupdater.deletion.ResearcherMismatchException;
 import au.org.raid.orcidupdater.invitation.ContributorNotOnRaidException;
-import au.org.raid.orcidupdater.invitation.EmailDeliveryException;
 import au.org.raid.orcidupdater.putcode.InvalidImportFileException;
 import au.org.raid.orcidupdater.raidapi.MinterNotPermittedException;
 import au.org.raid.orcidupdater.raidapi.RaidApiUnavailableException;
@@ -75,13 +74,6 @@ public class ProblemExceptionHandler {
     @ExceptionHandler(ContributorNotOnRaidException.class)
     public ProblemDetail notAContributor(final ContributorNotOnRaidException e) {
         return problem(HttpStatus.UNPROCESSABLE_ENTITY, "NOT_A_CONTRIBUTOR", e.getMessage());
-    }
-
-    @ExceptionHandler(EmailDeliveryException.class)
-    public ProblemDetail emailFailed(final EmailDeliveryException e) {
-        log.warn(e.getMessage());
-        return problem(HttpStatus.BAD_GATEWAY, "EMAIL_DELIVERY_FAILED",
-                "The invitation email could not be sent. No invitation was recorded.");
     }
 
     @ExceptionHandler(RaidApiUnavailableException.class)

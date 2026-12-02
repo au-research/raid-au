@@ -35,7 +35,7 @@ public class ContributorStatusService {
         if (researcherRepository.findAccessToken(orcidId).isPresent()) {
             return ContributorStatus.AUTHENTICATED;
         }
-        if (invitationRepository.findPendingExpiry(orcidId, clock.instant()).isPresent()) {
+        if (invitationRepository.findPending(orcidId, clock.instant()).isPresent()) {
             return ContributorStatus.AWAITING_AUTHENTICATION;
         }
         if (researcherRepository.isRevoked(orcidId)) {

@@ -78,7 +78,23 @@ class OrcidUpdaterPropertiesTest {
             assertThat(properties.getWork().isEnabled()).isTrue();
             assertThat(properties.getWork().getMaxAttempts()).isEqualTo(5);
             assertThat(properties.getWork().getInitialBackoff()).isEqualTo(Duration.ofSeconds(30));
+            final var landingPage = properties.getInvitation().getLandingPage();
+            assertThat(landingPage.getBaseUrl()).isEqualTo("https://raid.org/");
+            assertThat(landingPage.getCheckInterval()).isEqualTo(Duration.ofMinutes(15));
+            assertThat(landingPage.getWaitLimit()).isEqualTo(Duration.ofHours(3));
+            assertThat(landingPage.getRequestTimeout()).isEqualTo(Duration.ofSeconds(10));
         });
+    }
+
+    @Test
+    @DisplayName("A blank landing page base URL is refused at startup")
+    void blankLandingPageBase() {
+        runner.withPropertyValues(COMPLETE.toArray(String[]::new))
+                .withPropertyValues("orcid-updater.invitation.landing-page.base-url= ")
+                .run(context -> {
+                    assertThat(context).hasFailed();
+                    assertThat(failureMessage(context.getStartupFailure())).contains("invitation.landingPage.baseUrl");
+                });
     }
 
     @Test
@@ -148,6 +164,10 @@ class OrcidUpdaterPropertiesTest {
             environment.put(parts[0].replace('.', '_').replace('-', '_').toUpperCase(), parts[1]);
         });
         environment.put("ORCID_UPDATER_INVITATION_EXPIRY", "7d");
+        environment.put("ORCID_UPDATER_INVITATION_LANDING_PAGE_BASE_URL", "https://pages.example.org/");
+        environment.put("ORCID_UPDATER_INVITATION_LANDING_PAGE_CHECK_INTERVAL", "5m");
+        environment.put("ORCID_UPDATER_INVITATION_LANDING_PAGE_WAIT_LIMIT", "6h");
+        environment.put("ORCID_UPDATER_INVITATION_LANDING_PAGE_REQUEST_TIMEOUT", "20s");
         environment.put("ORCID_UPDATER_RAID_API_CLIENT_ID", "orcid-updater-raid-au");
         environment.put("ORCID_UPDATER_WORK_ENABLED", "false");
         environment.put("ORCID_UPDATER_WORK_POLL_INTERVAL", "10s");
@@ -164,6 +184,11 @@ class OrcidUpdaterPropertiesTest {
                     assertThat(properties.getOrcid().getClientId()).isEqualTo("APP-TEST");
                     assertThat(properties.getEmailHashSecret()).isEqualTo("hash-secret-value");
                     assertThat(properties.getInvitation().getExpiry()).isEqualTo(Duration.ofDays(7));
+                    final var landingPage = properties.getInvitation().getLandingPage();
+                    assertThat(landingPage.getBaseUrl()).isEqualTo("https://pages.example.org/");
+                    assertThat(landingPage.getCheckInterval()).isEqualTo(Duration.ofMinutes(5));
+                    assertThat(landingPage.getWaitLimit()).isEqualTo(Duration.ofHours(6));
+                    assertThat(landingPage.getRequestTimeout()).isEqualTo(Duration.ofSeconds(20));
                     assertThat(properties.getRaidApi().getClientId()).isEqualTo("orcid-updater-raid-au");
                     final var work = properties.getWork();
                     assertThat(work.isEnabled()).isFalse();

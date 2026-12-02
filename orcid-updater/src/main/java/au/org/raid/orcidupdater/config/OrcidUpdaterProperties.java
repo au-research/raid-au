@@ -9,6 +9,7 @@ import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
+import java.net.URI;
 import java.time.Duration;
 
 /**
@@ -154,8 +155,58 @@ public class OrcidUpdaterProperties {
     @Getter
     @Setter
     public static class Invitation {
+        /** How long the link works, counted from when the email is sent. */
         @NotNull
         private Duration expiry = Duration.ofDays(14);
+        @Valid
+        @NotNull
+        private LandingPage landingPage = new LandingPage();
+    }
+
+    /**
+     * The invitation email waits until the RAiD's landing page is live, so the title can link to
+     * it. Landing pages may be built some time after the RAiD is saved.
+     */
+    @Getter
+    @Setter
+    public static class LandingPage {
+        /**
+         * Only RAiD URLs under this base are fetched. Any other URL is never requested, and the
+         * email is sent with the title as plain text.
+         */
+        @NotBlank
+        private String baseUrl = "https://raid.org/";
+        /** Wait between checks of a landing page that is not live yet. */
+        @NotNull
+        private Duration checkInterval = Duration.ofMinutes(15);
+        /** After this long, counted from the invitation request, the email is sent anyway. */
+        @NotNull
+        private Duration waitLimit = Duration.ofHours(3);
+        /** For each check, covering connecting, redirects and reading the page. */
+        @NotNull
+        private Duration requestTimeout = Duration.ofSeconds(10);
+
+        /** Whether {@code url} is under {@link #baseUrl}, compared as parsed URLs, not text. */
+        public boolean allows(final String url) {
+            if (url == null) {
+                return false;
+            }
+            final URI base;
+            final URI candidate;
+            try {
+                base = URI.create(baseUrl.endsWith("/") ? baseUrl : baseUrl + "/");
+                candidate = URI.create(url).normalize();
+            } catch (final IllegalArgumentException e) {
+                return false;
+            }
+            return base.getHost() != null && candidate.getHost() != null
+                    && candidate.getRawUserInfo() == null
+                    && base.getScheme().equalsIgnoreCase(candidate.getScheme())
+                    && base.getHost().equalsIgnoreCase(candidate.getHost())
+                    && base.getPort() == candidate.getPort()
+                    && candidate.getRawPath() != null
+                    && candidate.getRawPath().startsWith(base.getRawPath());
+        }
     }
 
     /**
