@@ -6,6 +6,7 @@ import au.org.raid.orcidupdater.crypto.EmailHasher;
 import au.org.raid.orcidupdater.crypto.InvitationLinkToken;
 import au.org.raid.orcidupdater.crypto.LinkCipher;
 import au.org.raid.orcidupdater.support.TestProperties;
+import au.org.raid.orcidupdater.work.WorkQueue;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -24,10 +25,10 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -50,6 +51,8 @@ class InvitationSendServiceTest {
     private final LandingPageChecker landingPageChecker = mock(LandingPageChecker.class);
     private final InvitationEmailSender emailSender = mock(InvitationEmailSender.class);
     private final PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
+    private final WorkQueue workQueue = mock(WorkQueue.class);
+    private final SendHealthMonitor sendHealth = mock(SendHealthMonitor.class);
     private final OrcidUpdaterProperties properties = TestProperties.complete();
     private final EmailCipher emailCipher = new EmailCipher(properties);
     private final EmailHasher emailHasher = new EmailHasher(properties);
@@ -60,11 +63,12 @@ class InvitationSendServiceTest {
         when(landingPageChecker.allows(anyString()))
                 .thenAnswer(call -> properties.getInvitation().getLandingPage().allows(call.getArgument(0)));
         when(invitationRepository.markSent(any(), any(), any(), any(), anyBoolean())).thenReturn(true);
+        when(invitationRepository.markSendFailed(any(), any())).thenReturn(true);
     }
 
     private InvitationSendService serviceAt(final Instant now) {
         return new InvitationSendService(invitationRepository, landingPageChecker, emailSender, emailCipher,
-                emailHasher, linkCipher, properties, new TransactionTemplate(transactionManager),
+                emailHasher, linkCipher, workQueue, sendHealth, properties, new TransactionTemplate(transactionManager),
                 Clock.fixed(now, ZoneOffset.UTC));
     }
 
@@ -105,6 +109,8 @@ class InvitationSendServiceTest {
                 .orElseThrow();
         assertThat(token.lookupHash()).isEqualTo(tokenHash.getValue());
         assertThat(linkCipher.decrypt(token.sealedEmailHash(), token.random())).contains(emailHasher.hash(EMAIL));
+        verify(sendHealth).sent();
+        verifyNoInteractions(workQueue);
     }
 
     @Test
@@ -115,7 +121,7 @@ class InvitationSendServiceTest {
 
         assertThat(serviceAt(now).sendWhenReady(ID)).contains(now.plus(Duration.ofMinutes(15)));
 
-        verifyNoInteractions(emailSender);
+        verifyNoInteractions(emailSender, sendHealth);
         verify(invitationRepository, never()).markSent(any(), any(), any(), any(), anyBoolean());
     }
 
@@ -142,6 +148,9 @@ class InvitationSendServiceTest {
         assertThat(content.landingPageUrl()).isNull();
         assertThat(content.link()).startsWith("https://app.example.org/invitations/");
         assertThat(output.getAll()).contains("not live after PT3H");
+        // sent, but the landing page wait limit is a service failure
+        verify(sendHealth).sentAfterWaitLimit(contains("not live after PT3H"));
+        verify(sendHealth, never()).sent();
     }
 
     @Test
@@ -154,6 +163,7 @@ class InvitationSendServiceTest {
 
         verify(landingPageChecker, never()).isLive(anyString(), anyString());
         assertThat(sentContent().landingPageUrl()).isNull();
+        verify(sendHealth).sent();
     }
 
     @Test
@@ -178,7 +188,7 @@ class InvitationSendServiceTest {
     }
 
     @Test
-    @DisplayName("Stored address can't be decrypted: done, nothing sent, the error names no address")
+    @DisplayName("Stored address can't be decrypted: failed for good, status queued, a service failure; the error names no address")
     void cannotDecrypt(final CapturedOutput output) {
         when(invitationRepository.findWaiting(ID, CREATED)).thenReturn(Optional.of(new InvitationRepository.Waiting(ID,
                 "https://orcid.org/0000-0002-1825-0097", HANDLE, "Coral reef resilience", "Reef Research Institute",
@@ -188,6 +198,9 @@ class InvitationSendServiceTest {
 
         verifyNoInteractions(emailSender);
         assertThat(output.getAll()).contains("could not be decrypted").doesNotContain(EMAIL);
+        verify(invitationRepository).markSendFailed(ID, CREATED);
+        verify(workQueue).requestStatus("https://orcid.org/0000-0002-1825-0097");
+        verify(sendHealth).serviceFailure(contains("could not be decrypted"));
     }
 
     @Test
@@ -197,20 +210,52 @@ class InvitationSendServiceTest {
         when(invitationRepository.markSent(any(), any(), any(), any(), anyBoolean())).thenReturn(false);
 
         assertThat(serviceAt(CREATED).sendWhenReady(ID)).isEmpty();
-        verifyNoInteractions(emailSender);
+        verifyNoInteractions(emailSender, sendHealth);
     }
 
     @Test
-    @DisplayName("Mail server refuses: the failure is raised and the send rolled back, so it can be tried again")
+    @DisplayName("Mail server can't take it: the send is rolled back, tried again after the retry interval, a service failure")
     void mailFails() {
         waiting(RAID_URL, false, CREATED);
-        doThrow(new EmailDeliveryException("Invitation email for " + HANDLE + " was not sent", null))
-                .when(emailSender).send(any(), any());
+        doThrow(new EmailDeliveryException("Invitation email for " + HANDLE + " was not sent: the mail server "
+                + "could not be reached or failed (ConnectException)", null)).when(emailSender).send(any(), any());
 
-        assertThatThrownBy(() -> serviceAt(CREATED).sendWhenReady(ID)).isInstanceOf(EmailDeliveryException.class);
+        assertThat(serviceAt(CREATED).sendWhenReady(ID)).contains(CREATED.plus(Duration.ofMinutes(15)));
 
         verify(transactionManager).rollback(any());
         verify(transactionManager, never()).commit(any());
+        verify(sendHealth).serviceFailure(contains("could not be reached"));
+        verify(invitationRepository, never()).markSendFailed(any(), any());
+        verifyNoInteractions(workQueue);
+    }
+
+    @Test
+    @DisplayName("Address rejected: the send is rolled back, the invitation failed for good, status queued; not a service failure")
+    void addressRejected(final CapturedOutput output) {
+        waiting(RAID_URL, false, CREATED);
+        doThrow(new EmailAddressRejectedException("Invitation email for " + HANDLE + " was not sent: the mail "
+                + "server rejected the address (550 5.1.1)")).when(emailSender).send(any(), any());
+
+        assertThat(serviceAt(CREATED).sendWhenReady(ID)).isEmpty();
+
+        verify(transactionManager).rollback(any());
+        verify(invitationRepository).markSendFailed(ID, CREATED);
+        verify(workQueue).requestStatus("https://orcid.org/0000-0002-1825-0097");
+        verify(sendHealth).addressRejected();
+        verify(sendHealth, never()).serviceFailure(anyString());
+        assertThat(output.getAll()).contains("550 5.1.1").doesNotContain(EMAIL);
+    }
+
+    @Test
+    @DisplayName("Address rejected after another worker already gave up on it: no second status request")
+    void addressRejectedTwice() {
+        waiting(RAID_URL, false, CREATED);
+        doThrow(new EmailAddressRejectedException("rejected")).when(emailSender).send(any(), any());
+        when(invitationRepository.markSendFailed(any(), any())).thenReturn(false);
+
+        serviceAt(CREATED).sendWhenReady(ID);
+
+        verifyNoInteractions(workQueue);
     }
 
     @Test

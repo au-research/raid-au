@@ -5,6 +5,7 @@ import au.org.raid.orcidupdater.crypto.EmailCipher;
 import au.org.raid.orcidupdater.crypto.EmailHasher;
 import au.org.raid.orcidupdater.crypto.InvitationLinkToken;
 import au.org.raid.orcidupdater.crypto.LinkCipher;
+import au.org.raid.orcidupdater.work.WorkQueue;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -20,6 +21,11 @@ import java.util.UUID;
  * to it. After the configured wait limit the email is sent with the title as plain text, and an
  * embargoed RAiD's email is sent at once, because its landing page does not show the title.
  * The expiry starts when the email is sent.
+ * <p>
+ * A rejected address, or a stored address that can't be decrypted, ends the invitation: the
+ * contributor's status becomes AUTHENTICATION_FAILED. Any other failure to send is a service
+ * failure: the email is tried again until the invitation expires, and operators are alerted if
+ * failures keep happening ({@link SendHealthMonitor}).
  */
 @Slf4j
 @Service
@@ -31,15 +37,15 @@ public class InvitationSendService {
     private final EmailCipher emailCipher;
     private final EmailHasher emailHasher;
     private final LinkCipher linkCipher;
+    private final WorkQueue workQueue;
+    private final SendHealthMonitor sendHealth;
     private final OrcidUpdaterProperties properties;
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
 
     /**
-     * @return when to try again if the landing page is not live yet; empty when the work is done
-     * (sent, or nothing left to send)
-     * @throws EmailDeliveryException the mail server refused or could not take the email; nothing
-     *                                is recorded, so the send can be tried again
+     * @return when to try again, if the landing page is not live yet or the mail server could not
+     * take the email; empty when the work is done (sent, failed for good, or nothing left to send)
      */
     public Optional<Instant> sendWhenReady(final UUID invitationId) {
         final var now = clock.instant();
@@ -52,14 +58,18 @@ public class InvitationSendService {
 
         final var email = emailCipher.decrypt(waiting.emailEncrypted(), invitationId);
         if (email.isEmpty()) {
-            // a changed link-encryption-key: retrying can't help, and the invitation expires unsent
-            log.error("Invitation {} on {}: the stored address could not be decrypted; email not sent",
-                    invitationId, waiting.raidHandle());
+            // a changed link-encryption-key: retrying can't help
+            final var failure = "Invitation %s on %s: the stored address could not be decrypted; email not sent"
+                    .formatted(invitationId, waiting.raidHandle());
+            log.error(failure);
+            fail(waiting, now);
+            sendHealth.serviceFailure(failure);
             return Optional.empty();
         }
 
         final var settings = properties.getInvitation().getLandingPage();
         final String landingPageUrl;
+        String waitLimitFailure = null;
         if (!waiting.raidOpen()) {
             landingPageUrl = null;
             log.info("Invitation {}: RAiD {} is not open access; sending without waiting for its landing page",
@@ -77,31 +87,65 @@ public class InvitationSendService {
                 return Optional.of(next.isAfter(deadline) ? deadline : next);
             }
             landingPageUrl = null;
-            log.warn("Invitation {}: landing page for {} not live after {}; sending with the title as plain text",
-                    invitationId, waiting.raidHandle(), settings.getWaitLimit());
+            waitLimitFailure = ("Invitation %s: landing page for %s not live after %s; "
+                    + "sending with the title as plain text")
+                    .formatted(invitationId, waiting.raidHandle(), settings.getWaitLimit());
+            log.warn(waitLimitFailure);
         }
 
-        send(waiting, email.get(), landingPageUrl, now);
+        final boolean sent;
+        try {
+            sent = send(waiting, email.get(), landingPageUrl, now);
+        } catch (final EmailAddressRejectedException e) {
+            log.warn("Invitation {}: {}; not tried again", invitationId, e.getMessage());
+            fail(waiting, now);
+            sendHealth.addressRejected();
+            return Optional.empty();
+        } catch (final EmailDeliveryException e) {
+            final var retryAt = now.plus(properties.getInvitation().getSendRetryInterval());
+            log.warn("Invitation {}: {}; trying again at {}", invitationId, e.getMessage(), retryAt);
+            sendHealth.serviceFailure(e.getMessage());
+            return Optional.of(retryAt);
+        }
+
+        if (sent) {
+            if (waitLimitFailure == null) {
+                sendHealth.sent();
+            } else {
+                sendHealth.sentAfterWaitLimit(waitLimitFailure);
+            }
+        }
         return Optional.empty();
     }
 
-    private void send(final InvitationRepository.Waiting waiting, final String email, final String landingPageUrl,
-                      final Instant now) {
+    /** @return false if another worker had already sent it */
+    private boolean send(final InvitationRepository.Waiting waiting, final String email, final String landingPageUrl,
+                         final Instant now) {
         final var token = InvitationLinkToken.issue(emailHasher.hash(email), linkCipher);
         final var expiresAt = now.plus(properties.getInvitation().getExpiry());
 
         // the email is sent inside the transaction, so a failed send leaves the invitation waiting
-        transactionTemplate.executeWithoutResult(status -> {
+        return Boolean.TRUE.equals(transactionTemplate.execute(status -> {
             if (!invitationRepository.markSent(waiting.id(), token.lookupHash(), now, expiresAt,
                     landingPageUrl != null)) {
                 log.info("Invitation {} was already sent", waiting.id());
-                return;
+                return false;
             }
             final var link = properties.appUrl("/invitations/" + token.encode());
             emailSender.send(email, new InvitationEmailSender.Content(waiting.raidHandle(), waiting.raidTitle(),
                     waiting.servicePointName(), landingPageUrl, link, expiresAt));
             log.info("Invitation {} sent on {}, expires {}, title {}", waiting.id(), waiting.raidHandle(), expiresAt,
                     landingPageUrl == null ? "as plain text" : "linked");
+            return true;
+        }));
+    }
+
+    /** Gives up on the invitation; the contributor's status becomes AUTHENTICATION_FAILED. */
+    private void fail(final InvitationRepository.Waiting waiting, final Instant now) {
+        transactionTemplate.executeWithoutResult(status -> {
+            if (invitationRepository.markSendFailed(waiting.id(), now)) {
+                workQueue.requestStatus(waiting.orcidId());
+            }
         });
     }
 }

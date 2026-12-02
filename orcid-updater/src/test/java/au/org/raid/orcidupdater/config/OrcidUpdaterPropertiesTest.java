@@ -83,7 +83,20 @@ class OrcidUpdaterPropertiesTest {
             assertThat(landingPage.getCheckInterval()).isEqualTo(Duration.ofMinutes(15));
             assertThat(landingPage.getWaitLimit()).isEqualTo(Duration.ofHours(3));
             assertThat(landingPage.getRequestTimeout()).isEqualTo(Duration.ofSeconds(10));
+            assertThat(properties.getInvitation().getSendRetryInterval()).isEqualTo(Duration.ofMinutes(15));
+            assertThat(properties.getInvitation().getAlertThreshold()).isEqualTo(5);
         });
+    }
+
+    @Test
+    @DisplayName("An alert threshold below 1 is refused at startup")
+    void alertThresholdAtLeastOne() {
+        runner.withPropertyValues(COMPLETE.toArray(String[]::new))
+                .withPropertyValues("orcid-updater.invitation.alert-threshold=0")
+                .run(context -> {
+                    assertThat(context).hasFailed();
+                    assertThat(failureMessage(context.getStartupFailure())).contains("invitation.alertThreshold");
+                });
     }
 
     @Test
@@ -168,6 +181,8 @@ class OrcidUpdaterPropertiesTest {
         environment.put("ORCID_UPDATER_INVITATION_LANDING_PAGE_CHECK_INTERVAL", "5m");
         environment.put("ORCID_UPDATER_INVITATION_LANDING_PAGE_WAIT_LIMIT", "6h");
         environment.put("ORCID_UPDATER_INVITATION_LANDING_PAGE_REQUEST_TIMEOUT", "20s");
+        environment.put("ORCID_UPDATER_INVITATION_SEND_RETRY_INTERVAL", "30m");
+        environment.put("ORCID_UPDATER_INVITATION_ALERT_THRESHOLD", "3");
         environment.put("ORCID_UPDATER_RAID_API_CLIENT_ID", "orcid-updater-raid-au");
         environment.put("ORCID_UPDATER_WORK_ENABLED", "false");
         environment.put("ORCID_UPDATER_WORK_POLL_INTERVAL", "10s");
@@ -189,6 +204,8 @@ class OrcidUpdaterPropertiesTest {
                     assertThat(landingPage.getCheckInterval()).isEqualTo(Duration.ofMinutes(5));
                     assertThat(landingPage.getWaitLimit()).isEqualTo(Duration.ofHours(6));
                     assertThat(landingPage.getRequestTimeout()).isEqualTo(Duration.ofSeconds(20));
+                    assertThat(properties.getInvitation().getSendRetryInterval()).isEqualTo(Duration.ofMinutes(30));
+                    assertThat(properties.getInvitation().getAlertThreshold()).isEqualTo(3);
                     assertThat(properties.getRaidApi().getClientId()).isEqualTo("orcid-updater-raid-au");
                     final var work = properties.getWork();
                     assertThat(work.isEnabled()).isFalse();

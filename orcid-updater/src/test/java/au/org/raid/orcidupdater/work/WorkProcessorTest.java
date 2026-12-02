@@ -1,6 +1,5 @@
 package au.org.raid.orcidupdater.work;
 
-import au.org.raid.orcidupdater.invitation.EmailDeliveryException;
 import au.org.raid.orcidupdater.invitation.InvitationSendService;
 import au.org.raid.orcidupdater.orcid.OrcidRaid;
 import au.org.raid.orcidupdater.orcid.OrcidWriter;
@@ -21,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.mockito.ArgumentCaptor;
 
 import java.time.Clock;
@@ -217,10 +217,10 @@ class WorkProcessorTest {
         }
 
         @Test
-        @DisplayName("Mail server refuses: tried again later, named by invitation id")
-        void mailFails(final CapturedOutput output) {
+        @DisplayName("Unexpected failure (database unavailable): tried again later with the usual backoff, named by invitation id")
+        void unexpectedFailure(final CapturedOutput output) {
             when(invitationSendService.sendWhenReady(INVITATION))
-                    .thenThrow(new EmailDeliveryException("Invitation email for " + HANDLE + " was not sent: X", null));
+                    .thenThrow(new DataAccessResourceFailureException("connection refused"));
 
             processor.process(item);
 

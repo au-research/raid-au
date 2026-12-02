@@ -29,7 +29,7 @@ public class ContributorStatusService {
     /**
      * The status of this iD itself, as pushed to the RAiD API. An authenticated token comes
      * first; then a pending invitation, so someone who revoked access and was invited again is
-     * waiting, not revoked.
+     * waiting, not revoked; then a newest invitation whose email could not be sent.
      */
     public ContributorStatus statusOf(final String orcidId) {
         if (researcherRepository.findAccessToken(orcidId).isPresent()) {
@@ -37,6 +37,9 @@ public class ContributorStatusService {
         }
         if (invitationRepository.findPending(orcidId, clock.instant()).isPresent()) {
             return ContributorStatus.AWAITING_AUTHENTICATION;
+        }
+        if (invitationRepository.newestSendFailed(orcidId)) {
+            return ContributorStatus.AUTHENTICATION_FAILED;
         }
         if (researcherRepository.isRevoked(orcidId)) {
             return ContributorStatus.AUTHENTICATION_REVOKED;

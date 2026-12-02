@@ -52,11 +52,20 @@ and the updater answers straight away. The work itself is queued in the
   email is sent, the address is stored encrypted; it is deleted when the
   email is sent or the invitation expires. The link's expiry starts when the
   email is sent.
+
+  If the mail server rejects the address, the invitation fails at once and
+  the contributor's status becomes `AUTHENTICATION_FAILED`, so the minter
+  can correct the address. If the mail server can't be reached, refuses the
+  updater's credentials or fails temporarily, the email is tried again every
+  `ORCID_UPDATER_INVITATION_SEND_RETRY_INTERVAL` until the invitation
+  expires; if it expires unsent, the status becomes `AUTHENTICATION_FAILED`.
+  Only a rejection while sending can be seen: a bounce sent later by email
+  never reaches the updater.
 * A researcher's status changed (invitation registered or expired, signed in, token
   rejected by ORCID): set it in the RAiD API with `PUT /contributor/status`.
   On sign-in, every RAiD that names the researcher is written to ORCID.
 
-When the RAiD API, Keycloak or the mail server can't be reached, the item is tried again,
+When the RAiD API or Keycloak can't be reached, the item is tried again,
 waiting longer each time. After the last attempt it stays in `work_item`
 with `failed_at` and `failure` set, for operators, until the same RAiD or
 researcher is queued again.
@@ -143,6 +152,8 @@ required setting is missing, and the startup error names each one.
 | `ORCID_UPDATER_INVITATION_LANDING_PAGE_CHECK_INTERVAL` | no | Default `15m`. Wait between checks of a landing page that is not live yet |
 | `ORCID_UPDATER_INVITATION_LANDING_PAGE_WAIT_LIMIT` | no | Default `3h`, counted from the invitation request. After this the email is sent with the title as plain text |
 | `ORCID_UPDATER_INVITATION_LANDING_PAGE_REQUEST_TIMEOUT` | no | Default `10s`. For each check of a landing page |
+| `ORCID_UPDATER_INVITATION_SEND_RETRY_INTERVAL` | no | Default `15m`. Wait before trying an invitation email again after a service failure |
+| `ORCID_UPDATER_INVITATION_ALERT_THRESHOLD` | no | Default `5`. Service failures in a row before operators are alerted (see [Health and alerts](#health-and-alerts)) |
 | `ORCID_UPDATER_ORCID_WRITE_MAX_ATTEMPTS` | no | Default `3`. Attempts per ORCID write when ORCID returns 5xx or 429, or doesn't respond |
 | `ORCID_UPDATER_ORCID_WRITE_INITIAL_BACKOFF` | no | Default `2s`. Wait before the second attempt, doubled before each later one |
 | `ORCID_UPDATER_ROR_API_URL` | no | Default `https://api.ror.org/v2`. Looks up the RAiD owner's organisation, which ORCID requires on every entry |
@@ -152,8 +163,35 @@ required setting is missing, and the startup error names each one.
 | `ORCID_UPDATER_WORK_INITIAL_BACKOFF` | no | Default `30s`. Wait before the second attempt, doubled before each later one |
 | `ORCID_UPDATER_WORK_CLAIM_TIMEOUT` | no | Default `5m`. How long an instance may hold an item before another may take it over |
 
-The updater listens on port 8090. `GET /actuator/health` is the health check;
-inside the container run `java -cp /opt Status http://localhost:8090/actuator/health`.
+The updater listens on port 8090.
+
+## Health and alerts
+
+* `GET /actuator/health/liveness`: use this to restart the updater.
+* `GET /actuator/health/readiness`: use this to send it traffic.
+* `GET /actuator/health`: use this to alert operators. It also reports
+  `DOWN` when invitation emails keep failing, so don't restart on it: a
+  restart can't fix the mail server.
+
+Inside the container, run
+`java -cp /opt Status http://localhost:8090/actuator/health/liveness`.
+
+Invitation sending counts service failures in a row, across every instance:
+the mail server unreachable, refusing the updater's credentials or failing
+temporarily, a stored address that can't be decrypted, and a landing page
+not live within the wait limit (the email is still sent). After
+`ORCID_UPDATER_INVITATION_ALERT_THRESHOLD` of them the updater:
+
+* reports `invitationEmail` and the overall health as `DOWN`;
+* logs an error naming the last failure, and another on each further failure;
+* sets the gauge `orcid_updater.invitation.send.consecutive_failures`
+  (outcomes are counted in `orcid_updater.invitation.sends`). These are
+  Micrometer meters, but the updater does not publish metrics anywhere yet,
+  so alert on health or the error log.
+
+The next email the mail server accepts with no wait-limit failure ends the run,
+and health returns to `UP`. A rejected address is the recipient's problem, so it
+is never counted. No log line or health detail contains an email address.
 
 ## Local development
 

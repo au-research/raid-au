@@ -33,12 +33,14 @@ public class InvitationRepository {
     }
 
     /**
-     * The newest unused, unexpired invitation for this iD, sent or still waiting to be sent.
+     * The newest unused, unexpired invitation for this iD, sent or still waiting to be sent. One
+     * whose email could not be sent is not pending.
      */
     public Optional<Pending> findPending(final String orcidId, final Instant now) {
         return jdbcClient.sql("""
                         SELECT expires_at, sent_at IS NOT NULL AS sent FROM invitation
-                        WHERE orcid_id = :orcidId AND used_at IS NULL AND expires_at > :now
+                        WHERE orcid_id = :orcidId AND used_at IS NULL AND send_failed_at IS NULL
+                          AND expires_at > :now
                         ORDER BY expires_at DESC
                         LIMIT 1
                         """)
@@ -115,14 +117,14 @@ public class InvitationRepository {
                 .update();
     }
 
-    /** An invitation still waiting for its email to be sent; empty once sent, used or expired. */
+    /** An invitation still waiting for its email to be sent; empty once sent, failed, used or expired. */
     public Optional<Waiting> findWaiting(final UUID id, final Instant now) {
         return jdbcClient.sql("""
                         SELECT id, orcid_id, raid_handle, raid_title, service_point_name, raid_url, raid_open,
                                email_encrypted, created_at
                         FROM invitation
-                        WHERE id = :id AND sent_at IS NULL AND used_at IS NULL AND email_encrypted IS NOT NULL
-                          AND expires_at > :now
+                        WHERE id = :id AND sent_at IS NULL AND used_at IS NULL AND send_failed_at IS NULL
+                          AND email_encrypted IS NOT NULL AND expires_at > :now
                         """)
                 .param("id", id)
                 .param("now", utc(now))
@@ -160,6 +162,37 @@ public class InvitationRepository {
                 .param("expiresAt", utc(expiresAt))
                 .param("titleLinked", titleLinked)
                 .update() == 1;
+    }
+
+    /**
+     * The email could not be sent and won't be tried again: deletes the encrypted address.
+     * False if it was sent or given up on meanwhile.
+     */
+    public boolean markSendFailed(final UUID id, final Instant failedAt) {
+        return jdbcClient.sql("""
+                        UPDATE invitation SET send_failed_at = :failedAt, email_encrypted = NULL
+                        WHERE id = :id AND sent_at IS NULL AND send_failed_at IS NULL
+                        """)
+                .param("id", id)
+                .param("failedAt", utc(failedAt))
+                .update() == 1;
+    }
+
+    /**
+     * Whether the newest invitation for this iD is one whose email could not be sent, so the
+     * contributor's status is AUTHENTICATION_FAILED until they are invited again.
+     */
+    public boolean newestSendFailed(final String orcidId) {
+        return jdbcClient.sql("""
+                        SELECT send_failed_at IS NOT NULL FROM invitation
+                        WHERE orcid_id = :orcidId
+                        ORDER BY created_at DESC
+                        LIMIT 1
+                        """)
+                .param("orcidId", orcidId)
+                .query(Boolean.class)
+                .optional()
+                .orElse(false);
     }
 
     public Optional<Invitation> findByTokenHash(final byte[] tokenHash) {
