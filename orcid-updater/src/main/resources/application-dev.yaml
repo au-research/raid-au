@@ -28,3 +28,4 @@ orcid-updater:
   api-key: dev-api-key
   app-base-url: http://localhost:7080
   contact-email: privacy@example.org
+  registration-agency-name: Local RA

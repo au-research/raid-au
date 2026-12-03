@@ -1,6 +1,7 @@
 package au.org.raid.orcidupdater.invitation;
 
 import au.org.raid.orcidupdater.config.MailConfig;
+import au.org.raid.orcidupdater.config.OrcidUpdaterProperties;
 import au.org.raid.orcidupdater.support.FakeSmtpServer;
 import au.org.raid.orcidupdater.support.TestProperties;
 import org.junit.jupiter.api.AfterEach;
@@ -12,11 +13,20 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.mail.MailParseException;
 import org.springframework.mail.MailSendException;
-import org.springframework.mail.SimpleMailMessage;
+import org.springframework.mail.javamail.MimeMessagePreparator;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
 
+import jakarta.mail.Message;
+import jakarta.mail.Multipart;
+import jakarta.mail.Part;
+import jakarta.mail.Session;
+import jakarta.mail.internet.MimeMessage;
+
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Properties;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -33,38 +43,63 @@ class InvitationEmailSenderTest {
     private static final String LANDING_PAGE = "https://raid.org/10.82841/86bf1b6c";
     private static final InvitationEmailSender.Content LINKED = new InvitationEmailSender.Content("10.82841/86bf1b6c",
             "Coral reef resilience", "Reef Research Institute", LANDING_PAGE, LINK, EXPIRES);
-    private static final InvitationEmailSender.Content PLAIN = new InvitationEmailSender.Content("10.82841/86bf1b6c",
-            "Coral reef resilience", "Reef Research Institute", null, LINK, EXPIRES);
 
     private final JavaMailSender mailSender = mock(JavaMailSender.class);
-    private final InvitationEmailSender sender = new InvitationEmailSender(mailSender, TestProperties.complete());
+    private final InvitationEmailSender sender = sender(mailSender, TestProperties.complete());
+
+    private static InvitationEmailSender sender(final JavaMailSender mailSender,
+                                                final OrcidUpdaterProperties properties) {
+        return new InvitationEmailSender(mailSender, new InvitationEmailTemplates(properties), properties);
+    }
+
+    /** The message the sender built, prepared as Jakarta Mail would before sending it. */
+    private MimeMessage sent() throws Exception {
+        final var captor = ArgumentCaptor.forClass(MimeMessagePreparator.class);
+        verify(mailSender).send(captor.capture());
+        final var message = new MimeMessage(Session.getInstance(new Properties()));
+        captor.getValue().prepare(message);
+        message.saveChanges();
+        return message;
+    }
+
+    /** The body parts of one content type, decoded. */
+    private static List<String> parts(final Part part, final String type) throws Exception {
+        final var found = new ArrayList<String>();
+        if (part.isMimeType("multipart/*")) {
+            final var multipart = (Multipart) part.getContent();
+            for (int i = 0; i < multipart.getCount(); i++) {
+                found.addAll(parts(multipart.getBodyPart(i), type));
+            }
+        } else if (part.isMimeType(type)) {
+            found.add((String) part.getContent());
+        }
+        return found;
+    }
 
     @Test
-    @DisplayName("Sends from the RA's address with the service point name, RAiD title, client name, link and expiry")
-    void sends() {
+    @DisplayName("Sends from the RA's address to the researcher, with the fixed subject")
+    void sends() throws Exception {
         sender.send(TO, LINKED);
 
-        final var captor = ArgumentCaptor.forClass(SimpleMailMessage.class);
-        verify(mailSender).send(captor.capture());
-        final var message = captor.getValue();
-        assertThat(message.getFrom()).isEqualTo("orcid-updater@example.org");
-        assertThat(message.getTo()).containsExactly(TO);
+        final var message = sent();
+        assertThat(message.getFrom()).extracting(Object::toString).containsExactly("orcid-updater@example.org");
+        assertThat(message.getRecipients(Message.RecipientType.TO)).extracting(Object::toString).containsExactly(TO);
         assertThat(message.getSubject()).isEqualTo(InvitationEmailSender.SUBJECT);
-        assertThat(message.getText()).contains("Reef Research Institute", "\"Coral reef resilience\"",
-                "ARDC RAiD Service", LINK, "9 November 2026");
     }
 
     @Test
-    @DisplayName("Landing page live: the email gives the RAiD's landing page with the title")
-    void linkedTitle() {
-        assertThat(sender.body(LINKED)).contains("\"Coral reef resilience\"", "About the project: " + LANDING_PAGE);
-    }
+    @DisplayName("One HTML and one plain-text version, with the same details, in UTF-8")
+    void bothVersions() throws Exception {
+        sender.send(TO, new InvitationEmailSender.Content("10.82841/86bf1b6c", "Récif corallien",
+                "Reef Research Institute", LANDING_PAGE, LINK, EXPIRES));
 
-    @Test
-    @DisplayName("Landing page not live: the title is plain text and the sign-in link is still there")
-    void plainTitle() {
-        assertThat(sender.body(PLAIN)).contains("\"Coral reef resilience\"", LINK)
-                .doesNotContain("About the project").doesNotContain("raid.org");
+        final var message = sent();
+        final var html = parts(message, "text/html");
+        final var text = parts(message, "text/plain");
+        assertThat(html).singleElement().asString().contains("Récif corallien", LINK, "9 November 2026")
+                .startsWith("<!DOCTYPE html>");
+        assertThat(text).singleElement().asString().contains("\"Récif corallien\"", LINK, "9 November 2026",
+                "About the project: " + LANDING_PAGE);
     }
 
     @Test
@@ -74,21 +109,21 @@ class InvitationEmailSenderTest {
     }
 
     @Test
-    @DisplayName("RAiD content never reaches the subject line")
-    void fixedSubject() {
-        sender.send(TO, new InvitationEmailSender.Content("10.1/x", "Title\r\nBcc: someone@example.org", "SP", null,
-                LINK, EXPIRES));
+    @DisplayName("RAiD content never reaches the subject or any other header")
+    void fixedSubject() throws Exception {
+        sender.send(TO, new InvitationEmailSender.Content("10.1/x", "Title\r\nBcc: someone@example.org",
+                "SP\r\nCc: other@example.org", null, LINK, EXPIRES));
 
-        final var captor = ArgumentCaptor.forClass(SimpleMailMessage.class);
-        verify(mailSender).send(captor.capture());
-        assertThat(captor.getValue().getSubject()).isEqualTo(InvitationEmailSender.SUBJECT);
-        assertThat(captor.getValue().getBcc()).isNull();
+        final var message = sent();
+        assertThat(message.getSubject()).isEqualTo(InvitationEmailSender.SUBJECT);
+        assertThat(message.getRecipients(Message.RecipientType.BCC)).isNull();
+        assertThat(message.getRecipients(Message.RecipientType.CC)).isNull();
     }
 
     @Test
     @DisplayName("Mail failure with no SMTP reply: a service failure, reported without the address")
     void failureHidesAddress() {
-        doThrow(new MailSendException("rejected recipient " + TO)).when(mailSender).send(any(SimpleMailMessage.class));
+        doThrow(new MailSendException("rejected recipient " + TO)).when(mailSender).send(any(MimeMessagePreparator.class));
 
         assertThatThrownBy(() -> sender.send(TO, LINKED))
                 .isInstanceOf(EmailDeliveryException.class)
@@ -100,7 +135,7 @@ class InvitationEmailSenderTest {
     @Test
     @DisplayName("Address that can't be parsed: rejected, not retried")
     void unparseableAddress() {
-        doThrow(new MailParseException("bad address " + TO)).when(mailSender).send(any(SimpleMailMessage.class));
+        doThrow(new MailParseException("bad address " + TO)).when(mailSender).send(any(MimeMessagePreparator.class));
 
         assertThatThrownBy(() -> sender.send(TO, LINKED))
                 .isInstanceOf(EmailAddressRejectedException.class)
@@ -157,7 +192,7 @@ class InvitationEmailSenderTest {
             final var mailSender = (JavaMailSenderImpl) new MailConfig().javaMailSender(properties);
             // looking up this machine's name for EHLO can take seconds
             mailSender.getJavaMailProperties().put("mail.smtp.localhost", "localhost");
-            return new InvitationEmailSender(mailSender, properties);
+            return sender(mailSender, properties);
         }
 
         @Test
@@ -166,6 +201,14 @@ class InvitationEmailSenderTest {
             realSender(server.port(), null).send(TO, LINKED);
 
             assertThat(server.accepted()).isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("Address Jakarta Mail can't parse: rejected before connecting, not retried")
+        void unparseable() {
+            assertThatThrownBy(() -> realSender(server.port(), null).send("someone@@example.edu <", LINKED))
+                    .isInstanceOf(EmailAddressRejectedException.class);
+            assertThat(server.accepted()).isZero();
         }
 
         @Test

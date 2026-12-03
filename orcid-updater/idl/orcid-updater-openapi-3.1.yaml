@@ -683,6 +683,7 @@ components:
       required:
       - "orcidId"
       - "clientName"
+      - "registrationAgencyName"
       - "contactEmail"
       - "expiresAt"
       properties:
@@ -700,10 +701,13 @@ components:
         clientName:
           type: "string"
           description: "The RA's ORCID client name, as researchers will see it at ORCID."
+        registrationAgencyName:
+          type: "string"
+          description: "The registration agency's name, as in the invitation email. Shown with its contact."
         contactEmail:
           type: "string"
           format: "email"
-          description: "Where researchers ask the RA to delete their stored data."
+          description: "The registration agency's contact, as in the invitation email: for questions, checking the invitation is genuine, and asking for stored data to be deleted. Never a service point's."
         expiresAt:
           type: "string"
           format: "date-time"

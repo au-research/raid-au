@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Confirm your ORCID iD for a research project</title>
+</head>
+<body style="margin:0;padding:0;background-color:#F3F4F6;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#F3F4F6;">
+<tr>
+<td align="center" style="padding:24px 12px;">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background-color:#FFFFFF;">
+<tr>
+<td style="background-color:{{mainColour}};padding:16px 24px;font-family:Arial,Helvetica,sans-serif;font-size:20px;font-weight:bold;color:#FFFFFF;">
+{{#logoUrl}}<img src="{{logoUrl}}" alt="{{agencyName}}" height="40" style="display:block;height:40px;width:auto;border:0;color:#FFFFFF;font-family:Arial,Helvetica,sans-serif;font-size:20px;font-weight:bold;">{{/logoUrl}}
+{{^logoUrl}}{{agencyName}}{{/logoUrl}}
+</td>
+</tr>
+<tr>
+<td style="padding:24px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:24px;color:#111827;">
+<p style="margin:0 0 16px;">Hello,</p>
+<p style="margin:0 0 16px;">{{servicePointName}} has named you as a contributor on the research project
+{{#landingPageUrl}}<a href="{{landingPageUrl}}" style="color:{{mainColour}};font-weight:bold;">{{raidTitle}}</a>{{/landingPageUrl}}{{^landingPageUrl}}<strong>{{raidTitle}}</strong>{{/landingPageUrl}}.</p>
+<p style="margin:0 0 24px;padding:12px 16px;border-left:4px solid {{mainColour}};background-color:#F9FAFB;">This email was sent to <strong>{{recipientEmail}}</strong> only. Please do not forward it or share its link. If you are not {{recipientEmail}}, please do not use the link.</p>
+
+<h2 style="margin:0 0 8px;font-size:18px;line-height:24px;">What is a RAiD?</h2>
+<p style="margin:0 0 24px;">A RAiD (Research Activity Identifier) is a permanent identifier for a research project. It gives the project a lasting record of who took part, so that everyone involved is credited and the work can be found. {{servicePointName}} created a RAiD for this project and named you on it. <a href="{{raidInfoUrl}}" style="color:{{mainColour}};">Find out more about RAiD</a>.</p>
+
+<h2 style="margin:0 0 8px;font-size:18px;line-height:24px;">What we are asking</h2>
+<p style="margin:0 0 24px;">{{agencyName}} would like to add this project to your ORCID record, so your part in it is recognised there. To do that, it needs your permission. You give permission by signing in to ORCID on orcid.org, where ORCID asks you to allow {{clientName}} to update your record. {{agencyName}} never sees your ORCID password.</p>
+
+<h2 style="margin:0 0 8px;font-size:18px;line-height:24px;">If you agree</h2>
+<p style="margin:0 0 16px;">{{clientName}} adds an entry for this project to your ORCID record and keeps it up to date. It does the same for any other project registered with {{agencyName}} that names your ORCID iD. Each entry shows the project title, your role and a link to the RAiD.</p>
+<p style="margin:0 0 24px;">You can withdraw permission at any time from &ldquo;Trusted parties&rdquo; in your ORCID account. Entries already added stay on your record.</p>
+
+<h2 style="margin:0 0 8px;font-size:18px;line-height:24px;">If you do nothing</h2>
+<p style="margin:0 0 24px;">Nothing changes on your ORCID record. The link stops working on {{expiryDate}}.</p>
+
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px;">
+<tr>
+<td style="background-color:{{mainColour}};">
+<a href="{{link}}" style="display:inline-block;padding:12px 24px;font-family:Arial,Helvetica,sans-serif;font-size:16px;font-weight:bold;color:#FFFFFF;text-decoration:none;">Give permission at ORCID</a>
+</td>
+</tr>
+</table>
+<p style="margin:0 0 24px;font-size:14px;line-height:20px;">Open the link before {{expiryDate}}. If the button does not work, copy this link into your browser:<br><a href="{{link}}" style="color:{{mainColour}};word-break:break-all;">{{link}}</a></p>
+
+<h2 style="margin:0 0 8px;font-size:18px;line-height:24px;">Questions, or not sure this email is genuine?</h2>
+<p style="margin:0 0 16px;">Contact the {{agencyName}} team at <a href="mailto:{{contactEmail}}" style="color:{{mainColour}};">{{contactEmail}}</a>. You do not need to use the link to do this.</p>
+<p style="margin:0;">If you were not expecting this email, you can ignore it.</p>
+</td>
+</tr>
+<tr>
+<td style="padding:16px 24px;border-top:1px solid #E5E7EB;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:20px;color:#4B5563;">
+Sent by {{agencyName}} on behalf of {{servicePointName}}
+{{#footer}}<br>{{footer}}{{/footer}}
+</td>
+</tr>
+</table>
+</td>
+</tr>
+</table>
+</body>
+</html>
