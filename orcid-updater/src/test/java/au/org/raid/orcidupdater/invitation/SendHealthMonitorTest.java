@@ -38,6 +38,14 @@ class SendHealthMonitorTest {
     }
 
     @Test
+    @DisplayName("Meter names follow the updater's orcid.updater. prefix; operators' alert rules depend on them")
+    void meterNames() {
+        assertThat(SendHealthMonitor.SENDS).isEqualTo("orcid.updater.invitation.sends");
+        assertThat(SendHealthMonitor.CONSECUTIVE_FAILURES)
+                .isEqualTo("orcid.updater.invitation.send.consecutive.failures");
+    }
+
+    @Test
     @DisplayName("Fewer service failures in a row than the threshold (5): no alert")
     void belowThreshold(final CapturedOutput output) {
         when(repository.recordFailure(anyString(), any())).thenReturn(4);

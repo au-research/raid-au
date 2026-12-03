@@ -242,8 +242,8 @@ not live within the wait limit (the email is still sent). After
 
 * reports `invitationEmail` and the overall health as `DOWN`;
 * logs an error naming the last failure, and another on each further failure;
-* sets the gauge `orcid_updater.invitation.send.consecutive_failures`
-  (outcomes are counted in `orcid_updater.invitation.sends`). These are
+* sets the gauge `orcid.updater.invitation.send.consecutive.failures`
+  (outcomes are counted in `orcid.updater.invitation.sends`). These are
   Micrometer meters, but the updater does not publish metrics anywhere yet,
   so alert on health or the error log.
 

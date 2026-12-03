@@ -20,8 +20,8 @@ import java.time.Clock;
 @Slf4j
 @Component
 public class SendHealthMonitor {
-    static final String SENDS = "orcid_updater.invitation.sends";
-    static final String CONSECUTIVE_FAILURES = "orcid_updater.invitation.send.consecutive_failures";
+    static final String SENDS = "orcid.updater.invitation.sends";
+    static final String CONSECUTIVE_FAILURES = "orcid.updater.invitation.send.consecutive.failures";
 
     /** What happened to one send attempt. */
     public enum Outcome {
