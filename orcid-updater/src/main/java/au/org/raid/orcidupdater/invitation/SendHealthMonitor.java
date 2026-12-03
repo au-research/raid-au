@@ -46,6 +46,10 @@ public class SendHealthMonitor {
         Gauge.builder(CONSECUTIVE_FAILURES, this, SendHealthMonitor::consecutiveFailures)
                 .description("Invitation send service failures in a row, across every instance")
                 .register(meterRegistry);
+        // every outcome from the start, so alert rules see a series before the first send
+        for (final var outcome : Outcome.values()) {
+            counter(outcome);
+        }
     }
 
     /** The mail server accepted the email, with the landing page live or not needed. */
@@ -106,9 +110,13 @@ public class SendHealthMonitor {
     }
 
     private void count(final Outcome outcome) {
-        Counter.builder(SENDS).tag("outcome", outcome.tag())
+        counter(outcome).increment();
+    }
+
+    private Counter counter(final Outcome outcome) {
+        return Counter.builder(SENDS).tag("outcome", outcome.tag())
                 .description("Invitation send attempts by outcome")
-                .register(meterRegistry).increment();
+                .register(meterRegistry);
     }
 
     private double consecutiveFailures() {

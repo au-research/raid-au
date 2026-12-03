@@ -34,6 +34,8 @@ import static org.springframework.http.HttpMethod.POST;
  * One filter chain per kind of caller in the updater's API contract
  * (orcid-updater/idl/orcid-updater-openapi-3.1.yaml):
  * <ol>
+ *   <li>The RA's monitoring, on the separate management port if there is one: no credential.
+ *       Everything else on the public port, so {@code /actuator/prometheus} is refused there.</li>
  *   <li>RAiD API: shared API key.</li>
  *   <li>Researchers, through the RAiD app's pages: no credential. The invitation token and
  *       OAuth state are checked by the handlers themselves, and are secrets a forging site
@@ -51,6 +53,26 @@ public class SecurityConfig {
 
     private final OrcidUpdaterProperties properties;
     private final ProblemSecurityHandler problemSecurityHandler;
+
+    /**
+     * The separate management port, when there is one, serves only the actuator: health and
+     * Prometheus metrics, for the RA's monitoring. It has no credential, so it must not be
+     * reachable from the internet.
+     */
+    @Bean
+    @Order(0)
+    public SecurityFilterChain managementChain(final HttpSecurity http,
+                                               final ManagementPortRequestMatcher managementPort) throws Exception {
+        return stateless(http)
+                .securityMatcher(managementPort)
+                .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
+                .build();
+    }
+
+    @Bean
+    public ManagementPortRequestMatcher managementPortRequestMatcher() {
+        return new ManagementPortRequestMatcher();
+    }
 
     @Bean
     @Order(1)
@@ -71,7 +93,8 @@ public class SecurityConfig {
     public SecurityFilterChain researcherChain(final HttpSecurity http) throws Exception {
         return stateless(http)
                 .securityMatcher("/invitations/*", "/invitations/*/authentications", "/authentications",
-                        JwksController.PATH, "/actuator/health", "/actuator/health/**", "/error")
+                        JwksController.PATH, "/actuator/health", "/actuator/health/**", "/livez", "/readyz",
+                        "/error")
                 .cors(cors -> cors.configurationSource(appCorsConfiguration()))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(GET, "/invitations/*").permitAll()
@@ -80,6 +103,7 @@ public class SecurityConfig {
                         .requestMatchers(POST, "/invitations/*/authentications").permitAll()
                         .requestMatchers(POST, "/authentications").permitAll()
                         .requestMatchers(GET, "/actuator/health", "/actuator/health/**").permitAll()
+                        .requestMatchers(GET, "/livez", "/readyz").permitAll()
                         // the servlet container forwards every error here; without this, a 404 or
                         // 500 from an already-authorised request would be rewritten to 401
                         .requestMatchers("/error").permitAll()

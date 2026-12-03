@@ -177,8 +177,10 @@ required setting is missing, and the startup error names each one.
 | `ORCID_UPDATER_BOUNCE_FOLDER` | no | Default `INBOX` |
 | `ORCID_UPDATER_BOUNCE_POLL_INTERVAL` | no | Default `5m` |
 | `ORCID_UPDATER_BOUNCE_BATCH_SIZE` | no | Default `50`. Messages read per poll |
+| `ORCID_UPDATER_MANAGEMENT_PORT` | no | Port for health and Prometheus metrics (see [Metrics](#metrics)). Unset: no metrics, health on port 8090 |
 
-The updater listens on port 8090.
+The updater listens on port 8090, and on `ORCID_UPDATER_MANAGEMENT_PORT`
+when it is set. Don't route the management port to the internet.
 
 ## Invitation email
 
@@ -272,14 +274,20 @@ before the change are no longer recognised.
 
 ## Health and alerts
 
-* `GET /actuator/health/liveness`: use this to restart the updater.
-* `GET /actuator/health/readiness`: use this to send it traffic.
-* `GET /actuator/health`: use this to alert operators. It also reports
-  `DOWN` when invitation emails keep failing, so don't restart on it: a
-  restart can't fix the mail server.
+* `GET /livez` on port 8090: use this to restart the updater.
+* `GET /readyz` on port 8090: use this to send it traffic.
+* `GET /actuator/health`: use this to alert operators. It is on port 8090,
+  or on the management port when `ORCID_UPDATER_MANAGEMENT_PORT` is set. It
+  also reports `DOWN` when invitation emails keep failing, so don't restart
+  on it: a restart can't fix the mail server.
+
+`/actuator/health/liveness` and `/actuator/health/readiness` give the same
+answers as `/livez` and `/readyz`, on whichever port has `/actuator/health`.
+Probe `/livez` and `/readyz` so the checks don't change when you set a
+management port.
 
 Inside the container, run
-`java -cp /opt Status http://localhost:8090/actuator/health/liveness`.
+`java -cp /opt Status http://localhost:8090/livez`.
 
 Invitation sending counts service failures in a row, across every instance:
 the mail server unreachable, refusing the updater's credentials or failing
@@ -291,13 +299,44 @@ security or policy grounds (5.7.x). After
 * reports `invitationEmail` and the overall health as `DOWN`;
 * logs an error naming the last failure, and another on each further failure;
 * sets the gauge `orcid.updater.invitation.send.consecutive.failures`
-  (outcomes are counted in `orcid.updater.invitation.sends`). These are
-  Micrometer meters, but the updater does not publish metrics anywhere yet,
-  so alert on health or the error log.
+  (outcomes are counted in `orcid.updater.invitation.sends`; see
+  [Metrics](#metrics)). Alert on the gauge, on health or on the error log.
 
 The next email the mail server accepts with no wait-limit failure ends the run,
 and health returns to `UP`. A rejected or bounced address is the recipient's
 problem, so it is never counted. No log line or health detail contains an email address.
+
+## Metrics
+
+Set `ORCID_UPDATER_MANAGEMENT_PORT` (for example `8091`) and scrape
+`GET /actuator/prometheus` on that port with Prometheus, or with any agent
+that reads the Prometheus text format. The port needs no credential, so
+make it reachable only from your monitoring: never route it to the
+internet. Setting it moves every actuator endpoint, `/actuator/health`
+included, to that port. Port 8090 then serves only the updater's API and
+`/livez` and `/readyz`, and never serves metrics.
+
+```yaml
+scrape_configs:
+  - job_name: orcid-updater
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["orcid-updater.internal:8091"]
+```
+
+The updater's own meters (Prometheus names in brackets):
+
+| Meter | Type | Tags | What it counts |
+|---|---|---|---|
+| `orcid.updater.invitation.sends` (`orcid_updater_invitation_sends_total`) | counter | `outcome`: `sent`, `sent_after_wait_limit`, `address_rejected`, `service_failure`, `bounced`, `bounced_on_policy` | Invitation send attempts and bounces |
+| `orcid.updater.invitation.send.consecutive.failures` (`orcid_updater_invitation_send_consecutive_failures`) | gauge | | Service failures in a row, across every instance (see [Health and alerts](#health-and-alerts)) |
+| `orcid.updater.id.replacements` (`orcid_updater_id_replacements_total`) | counter | `outcome`: `REPLACED`, `TYPED_ID_GONE`, `REJECTED`, `RAID_NOT_FOUND` | Typed iDs replaced with the iD the researcher signed in with |
+
+Every outcome is published at zero from startup. The counters count this
+instance only, so sum them across instances; the gauge is read from the
+database, so every instance reports the same value. No metric or tag holds
+an ORCID iD, an email address or a token. Spring Boot's standard JVM, HTTP
+and database pool metrics are published as well.
 
 ## Local development
 
