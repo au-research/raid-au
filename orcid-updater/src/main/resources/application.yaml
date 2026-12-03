@@ -22,14 +22,21 @@ spring:
           issuer-uri: ${orcid-updater.keycloak.issuer-uri}
 
 management:
+  server:
+    # Unset: the actuator shares the public port, which serves health only (SecurityConfig refuses
+    # /actuator/prometheus there). Set: every actuator endpoint, metrics included, moves to this
+    # port, which must not be reachable from the internet.
+    port: ${ORCID_UPDATER_MANAGEMENT_PORT:}
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,prometheus
   endpoint:
     health:
       probes:
         enabled: true
+        # /livez and /readyz on the public port, wherever the actuator is
+        add-additional-paths: true
   health:
     # A single failed SMTP check must not mark the updater unhealthy: invitation emails are sent
     # in the background and a failed send is tried again later. Repeated send failures mark

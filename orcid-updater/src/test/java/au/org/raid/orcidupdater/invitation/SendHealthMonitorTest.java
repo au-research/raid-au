@@ -46,6 +46,17 @@ class SendHealthMonitorTest {
     }
 
     @Test
+    @DisplayName("Every outcome is published at zero before the first send, so alert rules have a series")
+    void outcomesRegisteredAtZero() {
+        for (final var outcome : SendHealthMonitor.Outcome.values()) {
+            final var counter = meters.find(SendHealthMonitor.SENDS).tag("outcome", outcome.tag()).counter();
+            assertThat(counter).as(outcome.tag()).isNotNull();
+            assertThat(counter.count()).isZero();
+        }
+        assertThat(meters.find(SendHealthMonitor.CONSECUTIVE_FAILURES).gauge()).isNotNull();
+    }
+
+    @Test
     @DisplayName("Fewer service failures in a row than the threshold (5): no alert")
     void belowThreshold(final CapturedOutput output) {
         when(repository.recordFailure(anyString(), any())).thenReturn(4);

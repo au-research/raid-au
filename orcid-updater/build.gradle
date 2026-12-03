@@ -25,6 +25,8 @@ dependencies {
   implementation libs.spring.boot.starter.security
   implementation libs.spring.boot.starter.oauth2.resource.server
   implementation libs.spring.boot.starter.actuator
+  // /actuator/prometheus, served only on a separate management port
+  runtimeOnly libs.micrometer.registry.prometheus
   implementation libs.spring.boot.starter.jdbc
   implementation libs.spring.boot.starter.mail
   implementation libs.spring.boot.starter.validation

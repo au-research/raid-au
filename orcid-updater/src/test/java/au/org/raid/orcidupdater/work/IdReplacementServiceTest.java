@@ -84,6 +84,17 @@ class IdReplacementServiceTest {
     }
 
     @Test
+    @DisplayName("Every outcome is published at zero before the first replacement, so alert rules have a series")
+    void outcomesRegisteredAtZero() {
+        for (final var outcome : IdReplacementService.Outcome.values()) {
+            final var counter = meterRegistry.find(IdReplacementService.METRIC)
+                    .tag("outcome", outcome.name()).counter();
+            assertThat(counter).as(outcome.name()).isNotNull();
+            assertThat(counter.count()).isZero();
+        }
+    }
+
+    @Test
     @DisplayName("Replaces only the typed iD, keeps the rest of each contributor, and sends the version read")
     void replaces() throws Exception {
         when(raidServiceClient.findRaidForUpdate(HANDLE)).thenReturn(Optional.of(raid(3, OTHER, TYPED)));

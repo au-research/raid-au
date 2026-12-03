@@ -50,6 +50,16 @@ public class IdReplacementService {
         this.raidServiceClient = raidServiceClient;
         this.workQueue = workQueue;
         this.meterRegistry = meterRegistry;
+        // every outcome from the start, so alert rules see a series before the first replacement
+        for (final var outcome : Outcome.values()) {
+            counter(outcome);
+        }
+    }
+
+    private Counter counter(final Outcome outcome) {
+        return Counter.builder(METRIC).tag("outcome", outcome.name())
+                .description("Typed iDs replaced with the signed-in iD, by outcome")
+                .register(meterRegistry);
     }
 
     /**
@@ -67,7 +77,7 @@ public class IdReplacementService {
         final var replacement = found.get();
         final var handle = replacement.raidHandle();
         final var outcome = apply(replacement);
-        meterRegistry.counter(METRIC, "outcome", outcome.name()).increment();
+        counter(outcome).increment();
         switch (outcome) {
             case REPLACED -> log.info("Invitation {}: typed iD replaced on RAiD {}", invitationId, handle);
             case TYPED_ID_GONE -> log.info("Invitation {}: typed iD no longer on RAiD {}; nothing replaced",
