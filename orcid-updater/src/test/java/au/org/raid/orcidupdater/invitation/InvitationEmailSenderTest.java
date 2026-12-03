@@ -40,6 +40,7 @@ class InvitationEmailSenderTest {
     private static final String TO = "researcher@example.edu";
     private static final String LINK = "https://app.example.org/invitations/abc.def";
     private static final Instant EXPIRES = Instant.parse("2026-11-09T03:00:00Z");
+    private static final String MESSAGE_ID = "<invitation.0b0e6b55-1f5b-4b0e-9a57-4a3e2a0b9c11.abc@example.org>";
     private static final String LANDING_PAGE = "https://raid.org/10.82841/86bf1b6c";
     private static final InvitationEmailSender.Content LINKED = new InvitationEmailSender.Content("10.82841/86bf1b6c",
             "Coral reef resilience", "Reef Research Institute", LANDING_PAGE, LINK, EXPIRES);
@@ -58,7 +59,12 @@ class InvitationEmailSenderTest {
         verify(mailSender).send(captor.capture());
         final var message = new MimeMessage(Session.getInstance(new Properties()));
         captor.getValue().prepare(message);
+        // as JavaMailSenderImpl does: saving replaces the Message-ID, so it puts a set one back
+        final var messageId = message.getMessageID();
         message.saveChanges();
+        if (messageId != null) {
+            message.setHeader("Message-ID", messageId);
+        }
         return message;
     }
 
@@ -79,19 +85,20 @@ class InvitationEmailSenderTest {
     @Test
     @DisplayName("Sends from the RA's address to the researcher, with the fixed subject")
     void sends() throws Exception {
-        sender.send(TO, LINKED);
+        sender.send(TO, LINKED, MESSAGE_ID);
 
         final var message = sent();
         assertThat(message.getFrom()).extracting(Object::toString).containsExactly("orcid-updater@example.org");
         assertThat(message.getRecipients(Message.RecipientType.TO)).extracting(Object::toString).containsExactly(TO);
         assertThat(message.getSubject()).isEqualTo(InvitationEmailSender.SUBJECT);
+        assertThat(message.getMessageID()).isEqualTo(MESSAGE_ID);
     }
 
     @Test
     @DisplayName("One HTML and one plain-text version, with the same details, in UTF-8")
     void bothVersions() throws Exception {
         sender.send(TO, new InvitationEmailSender.Content("10.82841/86bf1b6c", "Récif corallien",
-                "Reef Research Institute", LANDING_PAGE, LINK, EXPIRES));
+                "Reef Research Institute", LANDING_PAGE, LINK, EXPIRES), MESSAGE_ID);
 
         final var message = sent();
         final var html = parts(message, "text/html");
@@ -112,7 +119,7 @@ class InvitationEmailSenderTest {
     @DisplayName("RAiD content never reaches the subject or any other header")
     void fixedSubject() throws Exception {
         sender.send(TO, new InvitationEmailSender.Content("10.1/x", "Title\r\nBcc: someone@example.org",
-                "SP\r\nCc: other@example.org", null, LINK, EXPIRES));
+                "SP\r\nCc: other@example.org", null, LINK, EXPIRES), MESSAGE_ID);
 
         final var message = sent();
         assertThat(message.getSubject()).isEqualTo(InvitationEmailSender.SUBJECT);
@@ -125,7 +132,7 @@ class InvitationEmailSenderTest {
     void failureHidesAddress() {
         doThrow(new MailSendException("rejected recipient " + TO)).when(mailSender).send(any(MimeMessagePreparator.class));
 
-        assertThatThrownBy(() -> sender.send(TO, LINKED))
+        assertThatThrownBy(() -> sender.send(TO, LINKED, MESSAGE_ID))
                 .isInstanceOf(EmailDeliveryException.class)
                 .hasMessageContaining("10.82841/86bf1b6c")
                 .hasMessageNotContaining(TO)
@@ -137,7 +144,7 @@ class InvitationEmailSenderTest {
     void unparseableAddress() {
         doThrow(new MailParseException("bad address " + TO)).when(mailSender).send(any(MimeMessagePreparator.class));
 
-        assertThatThrownBy(() -> sender.send(TO, LINKED))
+        assertThatThrownBy(() -> sender.send(TO, LINKED, MESSAGE_ID))
                 .isInstanceOf(EmailAddressRejectedException.class)
                 .hasMessageContaining("could not be parsed")
                 .hasMessageNotContaining(TO);
@@ -183,7 +190,12 @@ class InvitationEmailSenderTest {
         }
 
         private InvitationEmailSender realSender(final int port, final String username) {
+            return realSender(port, username, null);
+        }
+
+        private InvitationEmailSender realSender(final int port, final String username, final String bounceAddress) {
             final var properties = TestProperties.complete();
+            properties.getMail().setBounceAddress(bounceAddress);
             properties.getMail().setHost("127.0.0.1");
             properties.getMail().setPort(port);
             properties.getMail().setStartTls(false);
@@ -198,15 +210,27 @@ class InvitationEmailSenderTest {
         @Test
         @DisplayName("Accepted: sent")
         void accepted() {
-            realSender(server.port(), null).send(TO, LINKED);
+            realSender(server.port(), null).send(TO, LINKED, MESSAGE_ID);
 
             assertThat(server.accepted()).isEqualTo(1);
+            // Spring saves the message, which would replace a Message-ID it didn't keep
+            assertThat(server.lastMessage()).contains("Message-ID: " + MESSAGE_ID);
+            assertThat(server.mailFrom()).isEqualTo("<orcid-updater@example.org>");
+        }
+
+        @Test
+        @DisplayName("Bounce address set: the envelope sender, so bounces go to the mailbox the updater reads")
+        void bounceAddress() {
+            realSender(server.port(), null, "bounces@example.org").send(TO, LINKED, MESSAGE_ID);
+
+            assertThat(server.mailFrom()).isEqualTo("<bounces@example.org>");
+            assertThat(server.lastMessage()).contains("From: orcid-updater@example.org");
         }
 
         @Test
         @DisplayName("Address Jakarta Mail can't parse: rejected before connecting, not retried")
         void unparseable() {
-            assertThatThrownBy(() -> realSender(server.port(), null).send("someone@@example.edu <", LINKED))
+            assertThatThrownBy(() -> realSender(server.port(), null).send("someone@@example.edu <", LINKED, MESSAGE_ID))
                     .isInstanceOf(EmailAddressRejectedException.class);
             assertThat(server.accepted()).isZero();
         }
@@ -216,7 +240,7 @@ class InvitationEmailSenderTest {
         void recipientRejected() {
             server.rcptReply("550 5.1.1 <" + TO + ">: Recipient address rejected: User unknown");
 
-            assertThatThrownBy(() -> realSender(server.port(), null).send(TO, LINKED))
+            assertThatThrownBy(() -> realSender(server.port(), null).send(TO, LINKED, MESSAGE_ID))
                     .isInstanceOf(EmailAddressRejectedException.class)
                     .hasMessageContaining("550 5.1.1")
                     .hasMessageNotContaining(TO)
@@ -228,7 +252,7 @@ class InvitationEmailSenderTest {
         void relayDenied() {
             server.rcptReply("550 5.7.1 <" + TO + ">: Relay access denied");
 
-            assertThatThrownBy(() -> realSender(server.port(), null).send(TO, LINKED))
+            assertThatThrownBy(() -> realSender(server.port(), null).send(TO, LINKED, MESSAGE_ID))
                     .isInstanceOf(EmailDeliveryException.class)
                     .hasMessageContaining("550 5.7.1")
                     .hasMessageNotContaining(TO);
@@ -239,7 +263,7 @@ class InvitationEmailSenderTest {
         void temporary() {
             server.rcptReply("450 4.2.1 <" + TO + ">: Mailbox busy");
 
-            assertThatThrownBy(() -> realSender(server.port(), null).send(TO, LINKED))
+            assertThatThrownBy(() -> realSender(server.port(), null).send(TO, LINKED, MESSAGE_ID))
                     .isInstanceOf(EmailDeliveryException.class)
                     .hasMessageContaining("450 4.2.1")
                     .hasMessageNotContaining(TO);
@@ -250,7 +274,7 @@ class InvitationEmailSenderTest {
         void messageRefused() {
             server.dataReply("554 5.6.0 Message rejected");
 
-            assertThatThrownBy(() -> realSender(server.port(), null).send(TO, LINKED))
+            assertThatThrownBy(() -> realSender(server.port(), null).send(TO, LINKED, MESSAGE_ID))
                     .isInstanceOf(EmailDeliveryException.class)
                     .hasMessageContaining("554 5.6.0");
         }
@@ -260,7 +284,7 @@ class InvitationEmailSenderTest {
         void loginRefused() {
             server.refuseLogin();
 
-            assertThatThrownBy(() -> realSender(server.port(), "orcid-updater").send(TO, LINKED))
+            assertThatThrownBy(() -> realSender(server.port(), "orcid-updater").send(TO, LINKED, MESSAGE_ID))
                     .isInstanceOf(EmailDeliveryException.class)
                     .hasMessageContaining("credentials");
         }
@@ -271,7 +295,7 @@ class InvitationEmailSenderTest {
             final var port = server.port();
             server.close();
 
-            assertThatThrownBy(() -> realSender(port, null).send(TO, LINKED))
+            assertThatThrownBy(() -> realSender(port, null).send(TO, LINKED, MESSAGE_ID))
                     .isInstanceOf(EmailDeliveryException.class)
                     .hasMessageContaining("could not be reached");
         }

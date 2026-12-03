@@ -25,7 +25,7 @@ public class SendHealthMonitor {
 
     /** What happened to one send attempt. */
     public enum Outcome {
-        SENT, SENT_AFTER_WAIT_LIMIT, ADDRESS_REJECTED, SERVICE_FAILURE;
+        SENT, SENT_AFTER_WAIT_LIMIT, ADDRESS_REJECTED, SERVICE_FAILURE, BOUNCED, BOUNCED_ON_POLICY;
 
         String tag() {
             return name().toLowerCase();
@@ -60,6 +60,20 @@ public class SendHealthMonitor {
     /** The mail server permanently rejected the address. Not a service failure. */
     public void addressRejected() {
         count(Outcome.ADDRESS_REJECTED);
+    }
+
+    /** A sent email bounced because of the address. Not a service failure, like a rejected address. */
+    public void bounced() {
+        count(Outcome.BOUNCED);
+    }
+
+    /**
+     * A sent email bounced for security or policy reasons (5.7.x), such as SPF, DKIM or DMARC
+     * failing: the RA's mail setup, so it counts as a service failure.
+     */
+    public void bouncedOnPolicy(final String failure) {
+        count(Outcome.BOUNCED_ON_POLICY);
+        recordFailure(failure);
     }
 
     /** The email was sent, but only after the landing page wait limit: counts as a service failure. */

@@ -615,14 +615,16 @@ class InvitationFlowIntTest {
     }
 
     @Test
-    @DisplayName("An invitation that failed to send was never sent, and never keeps the address")
+    @DisplayName("A failed invitation never keeps the address; a sent one can fail later (a bounce)")
     void failedConstraint() {
         invite(EMAIL);
 
         final var keepsAddress = org.assertj.core.api.Assertions.catchThrowable(() ->
                 jdbcTemplate.update("UPDATE orcid_updater.invitation SET send_failed_at = now()"));
 
-        assertThat(keepsAddress).hasMessageContaining("invitation_failed_is_unsent");
+        assertThat(keepsAddress).hasMessageContaining("invitation_failed_forgets_email");
+        assertThat(jdbcTemplate.update("UPDATE orcid_updater.invitation SET email_encrypted = NULL, sent_at = now(), "
+                + "token_hash = '\\x01', send_failed_at = now()")).isEqualTo(1);
     }
 
     @Test

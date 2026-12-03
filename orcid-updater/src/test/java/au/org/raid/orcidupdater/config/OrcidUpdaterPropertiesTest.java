@@ -93,7 +93,28 @@ class OrcidUpdaterPropertiesTest {
             assertThat(email.getLogoUrl()).isNull();
             assertThat(email.getMainColour()).isEqualTo("#1F2937");
             assertThat(email.getFooter()).isNull();
+            assertThat(properties.getMail().getBounceAddress()).isNull();
+            final var bounce = properties.getBounce();
+            assertThat(bounce.isEnabled()).isFalse();
+            assertThat(bounce.getImapPort()).isEqualTo(993);
+            assertThat(bounce.isImapSsl()).isTrue();
+            assertThat(bounce.getFolder()).isEqualTo("INBOX");
+            assertThat(bounce.getPollInterval()).isEqualTo(Duration.ofMinutes(5));
+            assertThat(bounce.getBatchSize()).isEqualTo(50);
         });
+    }
+
+    @Test
+    @DisplayName("Bounce mailbox host set without its login: startup fails, naming both settings")
+    void bounceLoginRequired() {
+        runner.withPropertyValues(COMPLETE.toArray(String[]::new))
+                .withPropertyValues("orcid-updater.bounce.imap-host=imap.example.org",
+                        "orcid-updater.bounce.imap-username=bounces")
+                .run(context -> {
+                    assertThat(context).hasFailed();
+                    assertThat(failureMessage(context.getStartupFailure()))
+                            .contains("imap-username and imap-password are required");
+                });
     }
 
     @ParameterizedTest
@@ -213,6 +234,15 @@ class OrcidUpdaterPropertiesTest {
         environment.put("ORCID_UPDATER_INVITATION_EMAIL_LOGO_URL", "https://ra.example.org/logo.png");
         environment.put("ORCID_UPDATER_INVITATION_EMAIL_MAIN_COLOUR", "#004B87");
         environment.put("ORCID_UPDATER_INVITATION_EMAIL_FOOTER", "Example RA, Canberra");
+        environment.put("ORCID_UPDATER_MAIL_BOUNCE_ADDRESS", "bounces@example.org");
+        environment.put("ORCID_UPDATER_BOUNCE_IMAP_HOST", "imap.example.org");
+        environment.put("ORCID_UPDATER_BOUNCE_IMAP_PORT", "1993");
+        environment.put("ORCID_UPDATER_BOUNCE_IMAP_USERNAME", "bounces");
+        environment.put("ORCID_UPDATER_BOUNCE_IMAP_PASSWORD", "bounce-password-value");
+        environment.put("ORCID_UPDATER_BOUNCE_IMAP_SSL", "false");
+        environment.put("ORCID_UPDATER_BOUNCE_FOLDER", "Bounces");
+        environment.put("ORCID_UPDATER_BOUNCE_POLL_INTERVAL", "1m");
+        environment.put("ORCID_UPDATER_BOUNCE_BATCH_SIZE", "10");
         environment.put("ORCID_UPDATER_RAID_API_CLIENT_ID", "orcid-updater-raid-au");
         environment.put("ORCID_UPDATER_WORK_ENABLED", "false");
         environment.put("ORCID_UPDATER_WORK_POLL_INTERVAL", "10s");
@@ -242,6 +272,16 @@ class OrcidUpdaterPropertiesTest {
                     assertThat(email.getLogoUrl()).isEqualTo("https://ra.example.org/logo.png");
                     assertThat(email.getMainColour()).isEqualTo("#004B87");
                     assertThat(email.getFooter()).isEqualTo("Example RA, Canberra");
+                    assertThat(properties.getMail().getBounceAddress()).isEqualTo("bounces@example.org");
+                    final var bounce = properties.getBounce();
+                    assertThat(bounce.getImapHost()).isEqualTo("imap.example.org");
+                    assertThat(bounce.getImapPort()).isEqualTo(1993);
+                    assertThat(bounce.getImapUsername()).isEqualTo("bounces");
+                    assertThat(bounce.getImapPassword()).isEqualTo("bounce-password-value");
+                    assertThat(bounce.isImapSsl()).isFalse();
+                    assertThat(bounce.getFolder()).isEqualTo("Bounces");
+                    assertThat(bounce.getPollInterval()).isEqualTo(Duration.ofMinutes(1));
+                    assertThat(bounce.getBatchSize()).isEqualTo(10);
                     assertThat(properties.getRaidApi().getClientId()).isEqualTo("orcid-updater-raid-au");
                     final var work = properties.getWork();
                     assertThat(work.isEnabled()).isFalse();

@@ -110,6 +110,27 @@ class SendHealthMonitorTest {
     }
 
     @Test
+    @DisplayName("Bounced: counted, but neither starts nor ends a run, like a rejected address")
+    void bounced() {
+        monitor.bounced();
+
+        verifyNoInteractions(repository);
+        assertThat(count("bounced")).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("Bounced on policy grounds: counted, and adds to the run as a service failure")
+    void bouncedOnPolicy() {
+        when(repository.recordFailure(anyString(), any())).thenReturn(1);
+
+        monitor.bouncedOnPolicy("bounced 5.7.26");
+
+        verify(repository).recordFailure("bounced 5.7.26", NOW);
+        assertThat(count("bounced_on_policy")).isEqualTo(1);
+        assertThat(count("service_failure")).isZero();
+    }
+
+    @Test
     @DisplayName("The run is a gauge, read from the database; NaN when it can't be read")
     void gauge() {
         when(repository.read()).thenReturn(new SendHealthRepository.Snapshot(3, "x", NOW));

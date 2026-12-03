@@ -1,6 +1,7 @@
 package au.org.raid.orcidupdater.config;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -58,6 +59,10 @@ public class OrcidUpdaterProperties {
     @Valid
     @NotNull
     private Work work = new Work();
+
+    @Valid
+    @NotNull
+    private Bounce bounce = new Bounce();
 
     /** HMAC-SHA-256 key for the email fingerprint kept when a researcher ticks "Remember me". */
     @NotBlank
@@ -159,6 +164,45 @@ public class OrcidUpdaterProperties {
         /** Sender on the RA's own domain. */
         @NotBlank
         private String from;
+        /**
+         * Optional envelope sender (Return-Path), where mail servers send bounces. Unset: they go
+         * to {@link #from}. Set it to the mailbox the updater reads bounces from.
+         */
+        private String bounceAddress;
+    }
+
+    /**
+     * The mailbox bounces arrive in, read over IMAP. Optional: with no host, bounces are not read
+     * and an email that bounces after the mail server accepted it goes unnoticed.
+     */
+    @Getter
+    @Setter
+    public static class Bounce {
+        private String imapHost;
+        @Min(1)
+        private int imapPort = 993;
+        private String imapUsername;
+        private String imapPassword;
+        /** IMAP over TLS (imaps); false only for a local test server. */
+        private boolean imapSsl = true;
+        @NotBlank
+        private String folder = "INBOX";
+        @NotNull
+        private Duration pollInterval = Duration.ofMinutes(5);
+        /** Messages read per poll. */
+        @Min(1)
+        private int batchSize = 50;
+
+        public boolean isEnabled() {
+            return imapHost != null && !imapHost.isBlank();
+        }
+
+        /** With a host, the login is required; named so the startup failure says which. */
+        @AssertTrue(message = "imap-username and imap-password are required when bounce.imap-host is set")
+        public boolean isImapLoginSet() {
+            return !isEnabled() || (imapUsername != null && !imapUsername.isBlank()
+                    && imapPassword != null && !imapPassword.isBlank());
+        }
     }
 
     @Getter

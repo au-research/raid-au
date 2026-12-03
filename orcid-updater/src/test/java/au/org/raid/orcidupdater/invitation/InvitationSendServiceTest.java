@@ -2,6 +2,7 @@ package au.org.raid.orcidupdater.invitation;
 
 import au.org.raid.orcidupdater.config.OrcidUpdaterProperties;
 import au.org.raid.orcidupdater.crypto.EmailCipher;
+import au.org.raid.orcidupdater.crypto.InvitationMessageId;
 import au.org.raid.orcidupdater.crypto.EmailHasher;
 import au.org.raid.orcidupdater.crypto.InvitationLinkToken;
 import au.org.raid.orcidupdater.crypto.LinkCipher;
@@ -68,7 +69,8 @@ class InvitationSendServiceTest {
 
     private InvitationSendService serviceAt(final Instant now) {
         return new InvitationSendService(invitationRepository, landingPageChecker, emailSender, emailCipher,
-                emailHasher, linkCipher, workQueue, sendHealth, properties, new TransactionTemplate(transactionManager),
+                emailHasher, linkCipher, new InvitationMessageId(properties), workQueue, sendHealth, properties,
+                new TransactionTemplate(transactionManager),
                 Clock.fixed(now, ZoneOffset.UTC));
     }
 
@@ -80,7 +82,7 @@ class InvitationSendServiceTest {
 
     private InvitationEmailSender.Content sentContent() {
         final var content = ArgumentCaptor.forClass(InvitationEmailSender.Content.class);
-        verify(emailSender).send(eq(EMAIL), content.capture());
+        verify(emailSender).send(eq(EMAIL), content.capture(), eq(new InvitationMessageId(properties).create(ID)));
         return content.getValue();
     }
 
@@ -218,7 +220,7 @@ class InvitationSendServiceTest {
     void mailFails() {
         waiting(RAID_URL, false, CREATED);
         doThrow(new EmailDeliveryException("Invitation email for " + HANDLE + " was not sent: the mail server "
-                + "could not be reached or failed (ConnectException)", null)).when(emailSender).send(any(), any());
+                + "could not be reached or failed (ConnectException)", null)).when(emailSender).send(any(), any(), any());
 
         assertThat(serviceAt(CREATED).sendWhenReady(ID)).contains(CREATED.plus(Duration.ofMinutes(15)));
 
@@ -234,7 +236,7 @@ class InvitationSendServiceTest {
     void addressRejected(final CapturedOutput output) {
         waiting(RAID_URL, false, CREATED);
         doThrow(new EmailAddressRejectedException("Invitation email for " + HANDLE + " was not sent: the mail "
-                + "server rejected the address (550 5.1.1)")).when(emailSender).send(any(), any());
+                + "server rejected the address (550 5.1.1)")).when(emailSender).send(any(), any(), any());
 
         assertThat(serviceAt(CREATED).sendWhenReady(ID)).isEmpty();
 
@@ -250,7 +252,7 @@ class InvitationSendServiceTest {
     @DisplayName("Address rejected after another worker already gave up on it: no second status request")
     void addressRejectedTwice() {
         waiting(RAID_URL, false, CREATED);
-        doThrow(new EmailAddressRejectedException("rejected")).when(emailSender).send(any(), any());
+        doThrow(new EmailAddressRejectedException("rejected")).when(emailSender).send(any(), any(), any());
         when(invitationRepository.markSendFailed(any(), any())).thenReturn(false);
 
         serviceAt(CREATED).sendWhenReady(ID);

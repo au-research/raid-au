@@ -179,6 +179,28 @@ public class InvitationRepository {
     }
 
     /**
+     * The sent email bounced: the invitation fails and its link stops working (it expires now).
+     * Empty if the invitation is unknown, not sent, already used, or already ended by a failure or
+     * an expiry the worker has already handled.
+     *
+     * @return the invitation's ORCID iD, whose status must be set again
+     */
+    public Optional<String> markBounced(final UUID id, final Instant bouncedAt) {
+        return jdbcClient.sql("""
+                        UPDATE invitation
+                        SET send_failed_at = :bouncedAt, expires_at = LEAST(expires_at, :bouncedAt),
+                            expiry_queued_at = :bouncedAt
+                        WHERE id = :id AND sent_at IS NOT NULL AND used_at IS NULL AND send_failed_at IS NULL
+                            AND expiry_queued_at IS NULL
+                        RETURNING orcid_id
+                        """)
+                .param("id", id)
+                .param("bouncedAt", utc(bouncedAt))
+                .query(String.class)
+                .optional();
+    }
+
+    /**
      * Whether the newest invitation for this iD is one whose email could not be sent, so the
      * contributor's status is AUTHENTICATION_FAILED until they are invited again.
      */
