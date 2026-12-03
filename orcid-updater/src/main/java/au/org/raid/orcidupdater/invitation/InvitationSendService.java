@@ -4,6 +4,7 @@ import au.org.raid.orcidupdater.config.OrcidUpdaterProperties;
 import au.org.raid.orcidupdater.crypto.EmailCipher;
 import au.org.raid.orcidupdater.crypto.EmailHasher;
 import au.org.raid.orcidupdater.crypto.InvitationLinkToken;
+import au.org.raid.orcidupdater.crypto.InvitationMessageId;
 import au.org.raid.orcidupdater.crypto.LinkCipher;
 import au.org.raid.orcidupdater.work.WorkQueue;
 import lombok.RequiredArgsConstructor;
@@ -37,6 +38,7 @@ public class InvitationSendService {
     private final EmailCipher emailCipher;
     private final EmailHasher emailHasher;
     private final LinkCipher linkCipher;
+    private final InvitationMessageId messageId;
     private final WorkQueue workQueue;
     private final SendHealthMonitor sendHealth;
     private final OrcidUpdaterProperties properties;
@@ -133,7 +135,7 @@ public class InvitationSendService {
             }
             final var link = properties.appUrl("/invitations/" + token.encode());
             emailSender.send(email, new InvitationEmailSender.Content(waiting.raidHandle(), waiting.raidTitle(),
-                    waiting.servicePointName(), landingPageUrl, link, expiresAt));
+                    waiting.servicePointName(), landingPageUrl, link, expiresAt), messageId.create(waiting.id()));
             log.info("Invitation {} sent on {}, expires {}, title {}", waiting.id(), waiting.raidHandle(), expiresAt,
                     landingPageUrl == null ? "as plain text" : "linked");
             return true;

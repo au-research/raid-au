@@ -23,6 +23,8 @@ public final class FakeSmtpServer implements AutoCloseable {
     private volatile String dataReply = "250 2.0.0 Queued";
     private volatile boolean refuseLogin;
     private final AtomicInteger accepted = new AtomicInteger();
+    private volatile String mailFrom;
+    private volatile String lastMessage;
 
     public FakeSmtpServer() {
         try {
@@ -59,6 +61,16 @@ public final class FakeSmtpServer implements AutoCloseable {
         return accepted.get();
     }
 
+    /** The envelope sender of the last MAIL FROM, e.g. "<bounces@example.org>". */
+    public String mailFrom() {
+        return mailFrom;
+    }
+
+    /** The last message taken, headers and body, as sent. */
+    public String lastMessage() {
+        return lastMessage;
+    }
+
     private void serve() {
         while (!socket.isClosed()) {
             try (Socket client = socket.accept()) {
@@ -81,15 +93,21 @@ public final class FakeSmtpServer implements AutoCloseable {
                 case "EHLO" -> reply(out, refuseLogin ? "250-fake\r\n250 AUTH PLAIN LOGIN" : "250 fake");
                 case "HELO" -> reply(out, "250 fake");
                 case "AUTH" -> reply(out, "535 5.7.8 Authentication credentials invalid");
-                case "MAIL", "RSET", "NOOP" -> reply(out, "250 2.0.0 OK");
+                case "MAIL" -> {
+                    mailFrom = line.substring(line.indexOf(':') + 1).trim().split(" ")[0];
+                    reply(out, "250 2.0.0 OK");
+                }
+                case "RSET", "NOOP" -> reply(out, "250 2.0.0 OK");
                 case "RCPT" -> reply(out, rcptReply);
                 case "DATA" -> {
                     reply(out, "354 End data with <CR><LF>.<CR><LF>");
+                    final var message = new StringBuilder();
                     String data;
                     while ((data = in.readLine()) != null && !data.equals(".")) {
-                        // the message itself is not needed
+                        message.append(data).append('\n');
                     }
                     if (dataReply.startsWith("2")) {
+                        lastMessage = message.toString();
                         accepted.incrementAndGet();
                     }
                     reply(out, dataReply);

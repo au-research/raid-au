@@ -59,8 +59,9 @@ and the updater answers straight away. The work itself is queued in the
   updater's credentials or fails temporarily, the email is tried again every
   `ORCID_UPDATER_INVITATION_SEND_RETRY_INTERVAL` until the invitation
   expires; if it expires unsent, the status becomes `AUTHENTICATION_FAILED`.
-  Only a rejection while sending can be seen: a bounce sent later by email
-  never reaches the updater.
+  If the mail server accepts the email but it bounces later, the updater
+  only learns of it when it reads the bounce mailbox (see
+  [Bounces](#bounces)).
 * A researcher's status changed (invitation registered or expired, signed in, token
   rejected by ORCID): set it in the RAiD API with `PUT /contributor/status`.
   On sign-in, every RAiD that names the researcher is written to ORCID.
@@ -141,6 +142,7 @@ required setting is missing, and the startup error names each one.
 | `ORCID_UPDATER_MAIL_PASSWORD` | no | Secret |
 | `ORCID_UPDATER_MAIL_START_TLS` | no | Default `true` |
 | `ORCID_UPDATER_MAIL_FROM` | yes | Sender on the RA's own domain |
+| `ORCID_UPDATER_MAIL_BOUNCE_ADDRESS` | no | Envelope sender (Return-Path): where mail servers send bounces. Unset: `ORCID_UPDATER_MAIL_FROM` |
 | `ORCID_UPDATER_EMAIL_HASH_SECRET` | yes | Secret. Keys the email fingerprint kept for "Remember me" |
 | `ORCID_UPDATER_TOKEN_ENCRYPTION_KEY` | yes | Secret, at least 32 characters. Encrypts ORCID tokens and the updater's signing key at rest. Changing it makes stored tokens unreadable, and the updater creates a new signing key |
 | `ORCID_UPDATER_LINK_ENCRYPTION_KEY` | yes | Secret, at least 32 characters. Seals the email fingerprint inside invitation links, and encrypts an invitation's address until its email is sent. Changing it while emails are waiting means those emails are never sent |
@@ -167,6 +169,14 @@ required setting is missing, and the startup error names each one.
 | `ORCID_UPDATER_WORK_MAX_ATTEMPTS` | no | Default `5`. Attempts per item while the RAiD API or Keycloak can't be reached |
 | `ORCID_UPDATER_WORK_INITIAL_BACKOFF` | no | Default `30s`. Wait before the second attempt, doubled before each later one |
 | `ORCID_UPDATER_WORK_CLAIM_TIMEOUT` | no | Default `5m`. How long an instance may hold an item before another may take it over |
+| `ORCID_UPDATER_BOUNCE_IMAP_HOST` | no | The bounce mailbox's IMAP server (see [Bounces](#bounces)). Unset: bounces are not read |
+| `ORCID_UPDATER_BOUNCE_IMAP_PORT` | no | Default `993` |
+| `ORCID_UPDATER_BOUNCE_IMAP_USERNAME` | with a host | |
+| `ORCID_UPDATER_BOUNCE_IMAP_PASSWORD` | with a host | Secret |
+| `ORCID_UPDATER_BOUNCE_IMAP_SSL` | no | Default `true` (IMAP over TLS). `false` only for a local test server |
+| `ORCID_UPDATER_BOUNCE_FOLDER` | no | Default `INBOX` |
+| `ORCID_UPDATER_BOUNCE_POLL_INTERVAL` | no | Default `5m` |
+| `ORCID_UPDATER_BOUNCE_BATCH_SIZE` | no | Default `50`. Messages read per poll |
 
 The updater listens on port 8090.
 
@@ -223,6 +233,43 @@ Keep the required placeholders in both files: the recipient notice, the
 link and the contact are what let a researcher tell a genuine email from a
 phishing one.
 
+## Bounces
+
+A mail server can accept an invitation email and the recipient's mail
+server bounce it later, for example when the mailbox doesn't exist. The
+bounce goes to the envelope sender, not back to the updater. To have the
+updater act on bounces, give it a mailbox to read:
+
+1. Create a mailbox for bounces, e.g. `orcid-updater-bounces@example.org`,
+   used for nothing else.
+2. Set `ORCID_UPDATER_MAIL_BOUNCE_ADDRESS` to it, so bounces go there.
+3. Set `ORCID_UPDATER_BOUNCE_IMAP_HOST`, `_USERNAME` and `_PASSWORD` so the
+   updater can read it.
+
+Every invitation email has a Message-ID that names its invitation, with a
+tag keyed from `ORCID_UPDATER_LINK_ENCRYPTION_KEY`, so a forged bounce
+can't end someone else's invitation. Each instance reads unread messages
+every `ORCID_UPDATER_BOUNCE_POLL_INTERVAL`. The updater acts only on a
+delivery status notification (RFC 3464) that reports a permanent failure
+(`Status: 5.x.x`) and quotes an invitation email's Message-ID:
+
+* the invitation fails and its link stops working;
+* the contributor's status becomes `AUTHENTICATION_FAILED`, so the minter
+  can correct the address;
+* a 5.7.x status (security or policy, such as SPF, DKIM or DMARC failing)
+  also counts as a service failure, because it is the RA's mail setup, not
+  the address (see [Health and alerts](#health-and-alerts));
+* the bounce is deleted.
+
+Anything else is marked read and left for operators: temporary failures and
+delays, auto-replies, bounces of other mail, and bounces in a format that
+isn't RFC 3464. A bounce for an invitation that was already used or has
+ended is deleted and changes nothing. If the mailbox can't be read, the
+updater logs an error each poll; bounces wait in the mailbox until it can.
+
+Changing `ORCID_UPDATER_LINK_ENCRYPTION_KEY` means bounces of emails sent
+before the change are no longer recognised.
+
 ## Health and alerts
 
 * `GET /actuator/health/liveness`: use this to restart the updater.
@@ -236,8 +283,9 @@ Inside the container, run
 
 Invitation sending counts service failures in a row, across every instance:
 the mail server unreachable, refusing the updater's credentials or failing
-temporarily, a stored address that can't be decrypted, and a landing page
-not live within the wait limit (the email is still sent). After
+temporarily, a stored address that can't be decrypted, a landing page
+not live within the wait limit (the email is still sent), and a bounce on
+security or policy grounds (5.7.x). After
 `ORCID_UPDATER_INVITATION_ALERT_THRESHOLD` of them the updater:
 
 * reports `invitationEmail` and the overall health as `DOWN`;
@@ -248,8 +296,8 @@ not live within the wait limit (the email is still sent). After
   so alert on health or the error log.
 
 The next email the mail server accepts with no wait-limit failure ends the run,
-and health returns to `UP`. A rejected address is the recipient's problem, so it
-is never counted. No log line or health detail contains an email address.
+and health returns to `UP`. A rejected or bounced address is the recipient's
+problem, so it is never counted. No log line or health detail contains an email address.
 
 ## Local development
 

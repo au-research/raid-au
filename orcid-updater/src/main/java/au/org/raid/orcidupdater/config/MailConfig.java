@@ -34,6 +34,10 @@ public class MailConfig {
         javaMailProperties.put("mail.smtp.connectiontimeout", String.valueOf(CONNECT_TIMEOUT.toMillis()));
         javaMailProperties.put("mail.smtp.timeout", String.valueOf(READ_TIMEOUT.toMillis()));
         javaMailProperties.put("mail.smtp.writetimeout", String.valueOf(READ_TIMEOUT.toMillis()));
+        if (mail.getBounceAddress() != null && !mail.getBounceAddress().isBlank()) {
+            // the envelope sender: where mail servers send bounces
+            javaMailProperties.put("mail.smtp.from", mail.getBounceAddress().trim());
+        }
         return sender;
     }
 }

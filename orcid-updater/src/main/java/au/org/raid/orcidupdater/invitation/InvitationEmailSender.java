@@ -56,11 +56,13 @@ public class InvitationEmailSender {
      * Over SMTP only a rejection while sending can be seen. A bounce the mail server sends later,
      * to the sender's address, never reaches the updater.
      *
+     * @param messageId the email's Message-ID ({@link au.org.raid.orcidupdater.crypto.InvitationMessageId}),
+     *                  so a later bounce can be matched to the invitation
      * @throws EmailAddressRejectedException the mail server permanently rejected the address
      * @throws EmailDeliveryException        the mail server could not take the message for any
      *                                       other reason; worth trying again
      */
-    public void send(final String to, final Content content) {
+    public void send(final String to, final Content content, final String messageId) {
         final var rendered = templates.render(to, content);
         try {
             mailSender.send(message -> {
@@ -69,6 +71,8 @@ public class InvitationEmailSender {
                 helper.setTo(to);
                 helper.setSubject(SUBJECT);
                 helper.setText(rendered.text(), rendered.html());
+                // kept by JavaMailSenderImpl when it saves the message; a bounce quotes it
+                message.setHeader("Message-ID", messageId);
             });
         } catch (final MailException e) {
             throw classify(e, content.raidHandle());
