@@ -52,7 +52,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "orcid-updater.link-encryption-key=test-link-encryption-key-32-chars",
         "orcid-updater.api-key=test-api-key",
         "orcid-updater.app-base-url=http://localhost:7080",
-        "orcid-updater.contact-email=privacy@example.org"})
+        "orcid-updater.contact-email=privacy@example.org",
+        "orcid-updater.registration-agency-name=Example RA"})
 @DisplayName("InvitationController")
 class InvitationControllerTest {
     private static final String HANDLE = "10.82841/86bf1b6c";

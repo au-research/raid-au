@@ -29,7 +29,12 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mail.MailSendException;
-import org.springframework.mail.SimpleMailMessage;
+import org.springframework.mail.javamail.MimeMessagePreparator;
+import jakarta.mail.Message;
+import jakarta.mail.Multipart;
+import jakarta.mail.Part;
+import jakarta.mail.Session;
+import jakarta.mail.internet.MimeMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -48,6 +53,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -137,6 +143,7 @@ class InvitationFlowIntTest {
         registry.add("orcid-updater.api-key", () -> "int-test-api-key");
         registry.add("orcid-updater.app-base-url", () -> "https://app.example.org");
         registry.add("orcid-updater.contact-email", () -> "privacy@example.org");
+        registry.add("orcid-updater.registration-agency-name", () -> "Example RA");
         registry.add("orcid-updater.invitation.landing-page.base-url", () -> PAGES_BASE);
         // these tests drive the work queue themselves
         registry.add("orcid-updater.work.enabled", () -> "false");
@@ -213,11 +220,45 @@ class InvitationFlowIntTest {
         return jdbcTemplate.queryForList("SELECT kind FROM orcid_updater.work_item ORDER BY kind", String.class);
     }
 
-    private String sentText() {
-        final var captor = ArgumentCaptor.forClass(SimpleMailMessage.class);
+    /** The one email sent, prepared as Jakarta Mail would before sending it. */
+    private MimeMessage sent() {
+        final var captor = ArgumentCaptor.forClass(MimeMessagePreparator.class);
         verify(mailSender).send(captor.capture());
-        assertThat(captor.getValue().getTo()).containsExactly(EMAIL);
-        return captor.getValue().getText();
+        try {
+            final var message = new MimeMessage(Session.getInstance(new Properties()));
+            captor.getValue().prepare(message);
+            message.saveChanges();
+            assertThat(message.getRecipients(Message.RecipientType.TO)).extracting(Object::toString)
+                    .containsExactly(EMAIL);
+            return message;
+        } catch (final Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** The decoded body part of one content type. */
+    private static String part(final Part part, final String type) {
+        try {
+            if (part.isMimeType(type)) {
+                return (String) part.getContent();
+            }
+            if (part.isMimeType("multipart/*")) {
+                final var multipart = (Multipart) part.getContent();
+                for (int i = 0; i < multipart.getCount(); i++) {
+                    final var found = part(multipart.getBodyPart(i), type);
+                    if (found != null) {
+                        return found;
+                    }
+                }
+            }
+            return null;
+        } catch (final Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private String sentText() {
+        return part(sent(), "text/plain");
     }
 
     private static String link(final String text) {
@@ -238,7 +279,7 @@ class InvitationFlowIntTest {
         assertThat(row.get("sent_at")).isNull();
         assertThat(row.get("email_encrypted")).isNotNull();
         assertThat(workItems()).containsExactly("INVITATION_SEND", "STATUS");
-        verify(mailSender, never()).send(any(SimpleMailMessage.class));
+        verify(mailSender, never()).send(any(MimeMessagePreparator.class));
     }
 
     @Test
@@ -249,7 +290,7 @@ class InvitationFlowIntTest {
         runWorker();
 
         assertThat(PAGE_REQUESTS).hasValue(1);
-        verify(mailSender, never()).send(any(SimpleMailMessage.class));
+        verify(mailSender, never()).send(any(MimeMessagePreparator.class));
         final var next = jdbcTemplate.queryForMap(
                 "SELECT next_attempt_at, attempts, failure FROM orcid_updater.work_item WHERE kind = 'INVITATION_SEND'");
         assertThat(((java.sql.Timestamp) next.get("next_attempt_at")).toInstant())
@@ -267,8 +308,11 @@ class InvitationFlowIntTest {
 
         runWorker();
 
-        final var text = sentText();
+        final var message = sent();
+        final var text = part(message, "text/plain");
         assertThat(text).contains("\"Coral reef resilience\"", "About the project: " + RAID_URL);
+        assertThat(part(message, "text/html")).contains("<a href=\"" + RAID_URL + "\"", ">Coral reef resilience</a>",
+                "Sent by Example RA on behalf of");
         final var link = link(text);
         final var token = InvitationLinkToken.parse(link.substring(link.lastIndexOf('/') + 1)).orElseThrow();
         final var row = invitationRow();
@@ -341,7 +385,7 @@ class InvitationFlowIntTest {
         workProcessor.processDue();
 
         assertThat(invitationRow().get("email_encrypted")).isNull();
-        verify(mailSender, never()).send(any(SimpleMailMessage.class));
+        verify(mailSender, never()).send(any(MimeMessagePreparator.class));
     }
 
     @Test
@@ -361,7 +405,7 @@ class InvitationFlowIntTest {
         assertThat(afterSend.getBody().get("expiresAt")).isNotNull();
 
         runWorker();
-        verify(mailSender, never()).send(any(SimpleMailMessage.class));
+        verify(mailSender, never()).send(any(MimeMessagePreparator.class));
         assertThat(invitationCount()).isEqualTo(1);
     }
 
@@ -394,7 +438,7 @@ class InvitationFlowIntTest {
     @DisplayName("Mail server unreachable: the invitation keeps waiting, tried again after the retry interval, one service failure")
     void mailFailureRetried() {
         doThrow(new MailSendException("Mail server connection failed", new java.net.ConnectException("refused")))
-                .when(mailSender).send(any(SimpleMailMessage.class));
+                .when(mailSender).send(any(MimeMessagePreparator.class));
         PAGE_BUILT.set(true);
 
         final var response = invite(EMAIL);
@@ -424,7 +468,7 @@ class InvitationFlowIntTest {
     @Test
     @DisplayName("Address rejected: AUTHENTICATION_FAILED, address deleted, status pushed, not retried, no service failure")
     void addressRejectedFails() throws Exception {
-        doThrow(addressRejected()).when(mailSender).send(any(SimpleMailMessage.class));
+        doThrow(addressRejected()).when(mailSender).send(any(MimeMessagePreparator.class));
         PAGE_BUILT.set(true);
         invite(EMAIL);
 
@@ -446,7 +490,7 @@ class InvitationFlowIntTest {
     @Test
     @DisplayName("Invited again after a rejected address: a new invitation is queued and the status is waiting again")
     void inviteAgainAfterFailure() throws Exception {
-        doThrow(addressRejected()).when(mailSender).send(any(SimpleMailMessage.class));
+        doThrow(addressRejected()).when(mailSender).send(any(MimeMessagePreparator.class));
         PAGE_BUILT.set(true);
         invite(EMAIL);
         runWorker();
@@ -489,7 +533,7 @@ class InvitationFlowIntTest {
     @DisplayName("Five service failures in a row: health DOWN, liveness and readiness still UP; the next accepted email clears it")
     void alertsAfterConsecutiveFailures() {
         doThrow(new MailSendException("Mail server connection failed", new java.net.ConnectException("refused")))
-                .when(mailSender).send(any(SimpleMailMessage.class));
+                .when(mailSender).send(any(MimeMessagePreparator.class));
         PAGE_BUILT.set(true);
         invite(EMAIL);
 
@@ -526,7 +570,7 @@ class InvitationFlowIntTest {
 
         assertThat(response.getBody()).containsEntry("contributorId", authenticatedId)
                 .containsEntry("status", "AUTHENTICATED").containsEntry("emailQueued", false);
-        verify(mailSender, never()).send(any(SimpleMailMessage.class));
+        verify(mailSender, never()).send(any(MimeMessagePreparator.class));
         assertThat(invitationCount()).isZero();
     }
 
@@ -552,7 +596,7 @@ class InvitationFlowIntTest {
 
         PAGE_BUILT.set(true);
         runWorker();
-        verify(mailSender, times(1)).send(any(SimpleMailMessage.class));
+        verify(mailSender, times(1)).send(any(MimeMessagePreparator.class));
         assertThat(invitationCount()).isEqualTo(1);
     }
 

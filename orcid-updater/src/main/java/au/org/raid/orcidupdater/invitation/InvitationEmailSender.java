@@ -1,7 +1,6 @@
 package au.org.raid.orcidupdater.invitation;
 
 import au.org.raid.orcidupdater.config.OrcidUpdaterProperties;
-import au.org.raid.orcidupdater.web.DisplayDates;
 import jakarta.mail.MessagingException;
 import jakarta.mail.SendFailedException;
 import lombok.RequiredArgsConstructor;
@@ -9,10 +8,11 @@ import org.springframework.mail.MailAuthenticationException;
 import org.springframework.mail.MailException;
 import org.springframework.mail.MailParseException;
 import org.springframework.mail.MailSendException;
-import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Component;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -23,9 +23,10 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * The invitation email (RAID-975): service point name, RAiD title and the link, and nothing that
- * identifies service point staff. Plain text, with a fixed subject so RAiD content can't reach
- * a mail header.
+ * Sends the invitation email: an HTML and a plain-text version with the same words
+ * ({@link InvitationEmailTemplates}). It names the recipient's address, the service point, the
+ * RAiD title and the link, and the registration agency's name and contact, and nothing that
+ * identifies service point staff. The subject is fixed so RAiD content can't reach a mail header.
  */
 @Component
 @RequiredArgsConstructor
@@ -33,6 +34,7 @@ public class InvitationEmailSender {
     static final String SUBJECT = "Confirm your ORCID iD for a research project";
 
     private final JavaMailSender mailSender;
+    private final InvitationEmailTemplates templates;
     private final OrcidUpdaterProperties properties;
 
     /**
@@ -59,13 +61,15 @@ public class InvitationEmailSender {
      *                                       other reason; worth trying again
      */
     public void send(final String to, final Content content) {
+        final var rendered = templates.render(to, content);
         try {
-            final var message = new SimpleMailMessage();
-            message.setFrom(properties.getMail().getFrom());
-            message.setTo(to);
-            message.setSubject(SUBJECT);
-            message.setText(body(content));
-            mailSender.send(message);
+            mailSender.send(message -> {
+                final var helper = new MimeMessageHelper(message, true, StandardCharsets.UTF_8.name());
+                helper.setFrom(properties.getMail().getFrom());
+                helper.setTo(to);
+                helper.setSubject(SUBJECT);
+                helper.setText(rendered.text(), rendered.html());
+            });
         } catch (final MailException e) {
             throw classify(e, content.raidHandle());
         }
@@ -151,27 +155,5 @@ public class InvitationEmailSender {
         public String toString() {
             return enhancedStatus == null ? String.valueOf(code) : code + " " + enhancedStatus;
         }
-    }
-
-    String body(final Content content) {
-        final var landingPage = content.landingPageUrl() == null
-                ? ""
-                : "\nAbout the project: %s\n".formatted(content.landingPageUrl());
-        return """
-                Hello,
-
-                %s has named you as a contributor on the research project "%s". The project has a \
-                Research Activity Identifier (RAiD).
-                %s
-                If you confirm your ORCID iD, %s can add this project to your ORCID record. You \
-                decide whether to allow this.
-
-                To confirm, open this link before %s:
-                %s
-
-                If you were not expecting this email, you can ignore it. Nothing is added to your \
-                ORCID record unless you sign in to ORCID and give permission.
-                """.formatted(content.servicePointName(), content.raidTitle(), landingPage,
-                properties.getOrcid().getClientName(), DisplayDates.format(content.expiresAt()), content.link());
     }
 }

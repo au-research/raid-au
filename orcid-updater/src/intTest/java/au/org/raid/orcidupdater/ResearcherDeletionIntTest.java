@@ -85,6 +85,7 @@ class ResearcherDeletionIntTest {
         registry.add("orcid-updater.api-key", () -> "int-test-api-key");
         registry.add("orcid-updater.app-base-url", () -> "https://app.example.org");
         registry.add("orcid-updater.contact-email", () -> "privacy@example.org");
+        registry.add("orcid-updater.registration-agency-name", () -> "Example RA");
         registry.add("orcid-updater.work.enabled", () -> "false");
     }
 

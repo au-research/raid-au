@@ -28,6 +28,8 @@ dependencies {
   implementation libs.spring.boot.starter.jdbc
   implementation libs.spring.boot.starter.mail
   implementation libs.spring.boot.starter.validation
+  // logic-less, HTML-escaping templates for the invitation email
+  implementation libs.jmustache
   implementation libs.flyway.core
   implementation libs.flyway.postgresql
   runtimeOnly libs.postgresql

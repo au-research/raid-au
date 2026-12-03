@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import lombok.Getter;
 import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -87,11 +88,19 @@ public class OrcidUpdaterProperties {
     private String appBaseUrl;
 
     /**
-     * Where researchers ask the RA to delete their stored data, returned with the invitation for
-     * the app's landing page. The RA's own contact, never a service point's.
+     * The RA's own contact, never a service point's: named in the invitation email so a recipient
+     * can check it is genuine, and returned with the invitation for the app's landing page, where
+     * researchers also ask for their stored data to be deleted.
      */
     @NotBlank
     private String contactEmail;
+
+    /**
+     * The registration agency's name as researchers know it, e.g. "ARDC". The invitation email
+     * is sent by it on behalf of the service point, and the landing page names it.
+     */
+    @NotBlank
+    private String registrationAgencyName;
 
     /** A URL in the RAiD app; a trailing slash on the base URL is ignored. */
     public String appUrl(final String path) {
@@ -174,6 +183,36 @@ public class OrcidUpdaterProperties {
          */
         @Min(1)
         private int alertThreshold = 5;
+        @Valid
+        @NotNull
+        private Email email = new Email();
+    }
+
+    /**
+     * How the invitation email looks. With nothing set it has a neutral appearance and no ARDC
+     * branding.
+     */
+    @Getter
+    @Setter
+    public static class Email {
+        /** The neutral default: dark slate, which white text on the button reads well against. */
+        public static final String DEFAULT_MAIN_COLOUR = "#1F2937";
+
+        /**
+         * A folder holding the RA's own invitation.html.mustache and invitation.txt.mustache,
+         * used instead of the built-in wording. Both must be there, and each must contain the
+         * recipient's address, the link, and the agency's name and contact, or startup fails.
+         */
+        private String templateDir;
+        /** An https address of the agency's logo, shown at the top of the HTML email. */
+        @Pattern(regexp = "https://\\S+", message = "must be an https URL")
+        private String logoUrl;
+        /** The header and button colour as #RRGGBB. White text must be readable on it. */
+        @NotBlank
+        @Pattern(regexp = "#[0-9A-Fa-f]{6}", message = "must be a colour as #RRGGBB")
+        private String mainColour = DEFAULT_MAIN_COLOUR;
+        /** A line at the foot of the email, e.g. the agency's postal address. */
+        private String footer;
     }
 
     /**
