@@ -21,7 +21,7 @@ The project uses the following testing tools:
 
 - `src/utils/string-utils/string-utils.test.ts`
 - `src/utils/date-utils/date-utils.test.ts`
-- `src/utils/api-utils/api-utils.test.ts`
+- `src/config/ResolveBranding.test.ts`
 
 **Guidelines**:
 
@@ -90,6 +90,17 @@ describe("MyComponent", () => {
 - Focus on key user flows (login, creating/editing RAIDs, service point management)
 - Test across supported browsers (currently configured for Chromium)
 - Set up test isolation and cleanup to ensure reliability
+
+### 2.5 Configuration and documentation checks
+
+A few tests guard the configuration and its documentation, so a change to one cannot drift from the other:
+
+- `src/config/exampleConfig.test.ts`: the shipped config files hold no ARDC addresses, hosts or analytics IDs.
+- `src/neutralSource.test.ts`: the app's source names no agency by default.
+- `src/config/docsCoverage.test.ts`: every setting in the example configs appears in the deployment guide.
+- `src/config/configurationReference.test.ts`: every setting the app validates is in the right required or optional table of the [configuration reference](../configuration/README.md).
+
+`src/test-utils/renderWithConfig.tsx` renders a page inside a router and a runtime config, for tests of pages that read the config.
 
 ## 3. Test Organization
 

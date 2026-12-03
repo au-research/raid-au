@@ -4,28 +4,31 @@ This document provides an overview of all API endpoints used by the RAID Agency 
 
 ## Common Patterns
 
-- Base URLs constructed dynamically based on environment: 
-  - Development: `http://localhost:8080`
-  - Other environments: `https://api.{environment}.raid.org.au`
+- Every base URL comes from `app-config.json`, which the app reads when the page loads. Nothing is worked out from the host name. See the [configuration reference](../configuration/README.md).
+  - RAiD API: `apiBaseUrl`
+  - Keycloak: `keycloak.url` and `keycloak.realm`
+  - ORCID contributor service: `services.orcid`
+  - Invite service: `services.invite`. It is optional, and invitations are switched off without it.
+  - Landing pages: `services.staticProd` and `services.staticBase` (`{env}` in it is replaced with the environment name)
 - Authentication using Bearer tokens for secured endpoints
-- Service-specific subdomains: `orcid.{env}.raid.org.au`, `invite.{env}.raid.org.au`, etc.
 - RESTful API structure with resource-based URLs
 
 ## RAID Service
 
-### Base URL: `${apiEndpoint}/raid`
+### Base URL: `${apiBaseUrl}/raid`
 
 | Endpoint | Method | Purpose | Parameters | Response |
 |----------|--------|---------|------------|----------|
 | `/` | GET | Fetch all RAIDs | Query: `includeFields` (comma-separated list)<br>Headers: Authorization | Array of `RaidDto` |
 | `/${handle}` | GET | Fetch a single RAID by handle | Path: `handle`<br>Headers: Authorization | `RaidDto` |
 | `/${handle}/history` | GET | Fetch revision history of a RAID | Path: `handle`<br>Headers: Authorization | Array of `RaidHistoryType` |
+| `/${handle}/${version}` | GET | Fetch one version of a RAID | Path: `handle`, `version`<br>Headers: Authorization | `RaidDto` |
 | `/` | POST | Create a new RAID | Body: `RaidDto`<br>Headers: Authorization | `RaidDto` |
 | `/${handle}` | PUT | Update an existing RAID | Path: `handle`<br>Body: `RaidDto`<br>Headers: Authorization | `RaidDto` |
 
 ## Service Points
 
-### Base URL: `${apiEndpoint}/service-point`
+### Base URL: `${apiBaseUrl}/service-point`
 
 | Endpoint | Method | Purpose | Parameters | Response |
 |----------|--------|---------|------------|----------|
@@ -36,10 +39,11 @@ This document provides an overview of all API endpoints used by the RAID Agency 
 
 ## Keycloak Service
 
-### Base URL: `${kcUrl}/realms/${kcRealm}`
+### Base URL: `${keycloak.url}/realms/${keycloak.realm}`
 
 | Endpoint | Method | Purpose | Parameters | Response |
 |----------|--------|---------|------------|----------|
+| `/theme?client_id=${keycloak.clientId}` | GET | Look up the realm's login theme, which decides the app's branding | Query: `client_id`. No authorization. | `{ "loginTheme": "<name>" }` or `{ "loginTheme": null }` |
 | `/protocol/openid-connect/token` | POST | Refresh authentication token | Body: form data with grant_type, client_id, refresh_token | `RequestTokenResponse` |
 | `/group` | GET | Get service point members | Query: `groupId`<br>Headers: Authorization | Group members data |
 | `/group/grant` | PUT | Grant user access to service point | Body: `userId`, `groupId`<br>Headers: Authorization | Service point data |
@@ -52,7 +56,7 @@ This document provides an overview of all API endpoints used by the RAID Agency 
 
 ## Invite Service
 
-### Base URL: `https://invite.${environment}.raid.org.au`
+### Base URL: `${services.invite}`
 
 | Endpoint | Method | Purpose | Parameters | Response |
 |----------|--------|---------|------------|----------|
@@ -63,11 +67,21 @@ This document provides an overview of all API endpoints used by the RAID Agency 
 
 ## Contributor Service
 
-### Base URL: `https://orcid.${environment}.raid.org.au`
+### Base URL: `${services.orcid}`
 
 | Endpoint | Method | Purpose | Parameters | Response |
 |----------|--------|---------|------------|----------|
 | `/contributors` | POST | Fetch ORCID contributors | Body: `handle`<br>Headers: Content-Type | Contributors data |
+
+## ISNI Service
+
+### Base URL: `${apiBaseUrl}/ui/isni`
+
+This is a frontend helper endpoint on the RAiD API, not part of its public contract. It needs authorization like the other endpoints.
+
+| Endpoint | Method | Purpose | Parameters | Response |
+|----------|--------|---------|------------|----------|
+| `/${isni}/name` | GET | Look up the name for an ISNI | Path: `isni`<br>Headers: Authorization | Name data |
 
 ## Related Object Service
 
@@ -84,12 +98,11 @@ This document provides an overview of all API endpoints used by the RAID Agency 
 
 | Endpoint | Method | Purpose | Parameters | Response |
 |----------|--------|---------|------------|----------|
-| `https://static.demo.raid.org.au/api/handles.json` | GET | Get environment mapping for handles | None | Map of handles to environments |
-| `https://static.${environment}.raid.org.au/raids/${handle}.json` | GET | Get RAID metadata | Path: `handle`<br>Headers: Content-Type | RAID data |
+| `${services.staticProd}/api/all-handles.json` | GET | Get the environment each handle belongs to | None | Map of handles to environments |
+| `${services.staticBase}/raids/${handle}.json` | GET | Get RAID metadata from the landing pages of the handle's environment (`{env}` is replaced with that environment) | Path: `handle`<br>Headers: Content-Type | RAID data |
 
-## Utility Functions
+## Where the addresses are built
 
-- `getApiEndpoint()`: Determines the appropriate API endpoint based on hostname
-- `getEnv()`: Gets the current environment (dev, test, demo, prod, stage)
-- `getDefaultHeaders()`: Generates default headers with Authorization for API requests
+- `src/constants/apiConstants.ts` builds every endpoint above from the runtime config, when it is first used.
+- `getDefaultHeaders(token)` in `src/services/raid.ts` builds the headers, including Authorization, for the RAiD API requests.
 - `transformBeforeUpdate()`: Transforms RAID data before updates (handling empty dates)

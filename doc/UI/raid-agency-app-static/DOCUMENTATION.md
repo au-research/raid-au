@@ -27,14 +27,14 @@ The RAiD Agency Static App is built on the Astro framework, using a static site 
 
 The application fetches data using Node.js scripts in the `scripts/` directory:
 
-- `fetch-raids.js`: Main orchestrator — authenticates, fetches all public RAiD data, and coordinates all enrichment steps
+- `fetch-raids.js`: Main orchestrator that authenticates, fetches all public RAiD data, and coordinates all enrichment steps
 - `fetch-embargoed-raids.js`: Fetches embargoed RAiD summaries using a separate dumper client
 - `fetch-citation.js`: Fetches APA citations from DOI.org with optional caching
 - `fetch-orcidData.js`: Enriches contributor data with ORCID display names
 - `fetch-ror.js`: Enriches organisation data with names from the ROR API
 - `fetch-sp.js`: Fetches service point names from the RAiD API
 - `fetch-handles.js`: Extracts unique handles from RAiD data
-- `tokenManager.js`: Manages OAuth token lifecycle — automatically re-fetches tokens before expiry so long-running scripts never send an expired token
+- `tokenManager.js`: Manages the OAuth token lifecycle. It re-fetches tokens before expiry, so long-running scripts never send an expired token
 
 The data flow is as follows:
 
@@ -100,8 +100,8 @@ The application uses Astro's file-based routing system:
 
 The application integrates with the RAiD API:
 
-1. Authentication via OAuth 2.0 client credentials flow (machine-to-machine — no user session)
-2. Tokens are managed by `TokenManager`, which automatically re-fetches a new token when the current one is within 60 seconds of expiry — this ensures long-running build scripts (30+ minutes) never fail due to an expired token
+1. Authentication via OAuth 2.0 client credentials flow (machine-to-machine, with no user session)
+2. Tokens are managed by `TokenManager`, which automatically re-fetches a new token when the current one is within 60 seconds of expiry. This ensures long-running build scripts (30+ minutes) never fail due to an expired token
 3. Bearer token used for authenticated API requests (`/raid/all-public`, `/service-point/`, `/raid/all-embargoed`)
 4. Responses processed and transformed into site content
 
@@ -132,7 +132,7 @@ The application uses several techniques to optimize performance:
 
 ### Common Issues
 
-1. **Authentication Failures**: Check that `iamEndpoint`, `iamClientId` are set in `public/app-config.json` and `IAM_CLIENT_SECRET` is set as an environment variable
+1. **Missing settings or authentication failures**: The build names every required setting that is missing. Check that `apiEndpoint`, `iamEndpoint`, `iamClientId`, `raidEnv`, `appUrl` and `supportEmail` are set in `public/app-config.json` and that `IAM_CLIENT_SECRET` is set as an environment variable
 2. **Build Errors**: Check the data format and TypeScript errors
 3. **Component Errors**: Verify component props and data structure
 
@@ -171,20 +171,20 @@ Non-secret configuration lives in `public/app-config.json`. The build reads the 
 
 | Field | Description |
 |---|---|
-| `apiEndpoint` | RAiD API base URL |
-| `iamEndpoint` | Keycloak IAM base URL |
-| `iamClientId` | OAuth client ID for public data fetching |
-| `raidDumperClientId` | OAuth client ID for embargoed data |
-| `raidEnv` | Environment name: `prod` \| `demo` \| `test` \| `dev` |
+| `apiEndpoint` | **Required.** RAiD API base URL |
+| `iamEndpoint` | **Required.** Keycloak IAM base URL |
+| `iamClientId` | **Required.** OAuth client ID for public data fetching |
+| `raidDumperClientId` | OAuth client ID for embargoed data. Required only to fetch embargoed RAiDs |
+| `raidEnv` | **Required.** Environment name: `prod` \| `demo` \| `test` \| `dev` |
 | `appUrl` | **Required.** Base URL of the agency's RAiD web app, used for the Show, Edit and new RAiD links (for example `https://app.prod.raid.org.au` for ARDC prod). File only, not an environment variable; the build stops if it is missing. Baked into the static HTML, so changing it needs a rebuild |
 | `supportEmail` | **Required.** The helpdesk address, shown in the footer as `Support: <address>`. A top-level setting, like in the web app. File only, not an environment variable; the build stops if it is missing or blank. Read at build time |
 | `contactEmail` | Optional. A second, general contact address, shown in the footer after the helpdesk address as `Contact: <address>`. Read at build time |
-| `siteUrl` | Public URL the site is served from (used for sitemap) |
+| `siteUrl` | Optional. Public URL the site is served from (used for the sitemap). It defaults to ARDC's production address, `https://static.prod.raid.org.au`, so set it for every deployment that is not ARDC production |
 | `raidResolverUrl` | Global RAiD resolver shown above the title and copied to the clipboard. Should be `https://raid.org/` for every agency (a trailing slash is optional), which is the default, so it can normally be omitted; `raid.org` redirects each handle to the agency's landing page. Replaces the old `raidUrl` key, which is ignored. Baked into the static HTML, so changing it needs a rebuild |
 | `analytics.gaMeasurementId` | Google Analytics ID for prod. Read at runtime in the browser, so it can change without a rebuild. Optional |
 | `analytics.gaMeasurementIdDemo` | Google Analytics ID for demo. Read at runtime. Optional |
-| `caching.enabled` | Enable citation caching |
-| `caching.ttlMs` | Cache TTL in milliseconds |
+| `caching.enabled` | Optional. Enable citation caching. Default `false` |
+| `caching.ttlMs` | Optional. Cache TTL in milliseconds. Default 5 days |
 | `header.topBar.*`, `footer.*` | Header bar and footer, read at build time. See the next section |
 
 ### Landing page branding (header and footer)
@@ -219,6 +219,8 @@ Non-secret configuration lives in `public/app-config.json`. The build reads the 
 
 In the ARDC footer, the quick links ("About RAiD", "Request Support", "Contact the ARDC" and so on) are fixed in the site's source, not in config, and do not read `supportEmail` or `contactEmail`. "Request Support" goes to `services@ardc.edu.au` and "Contact the ARDC" to `contact@ardc.edu.au`.
 
+For a quick table of the required and optional settings, see the [configuration reference](../configuration/README.md#landing-pages-raid-agency-app-static).
+
 ### Secrets (environment variables only)
 
 Secrets are **never** stored in `app-config.json`.
@@ -232,12 +234,15 @@ Secrets are **never** stored in `app-config.json`.
 
 | Variable | Default | Description |
 |---|---|---|
+| `DATA_DIR` | `./src/raw-data` | Where the fetched data is written |
 | `CONCURRENT_DOI_REQUESTS` | `5` | Parallel DOI requests |
 | `DOI_REQUEST_DELAY` | `100` | Delay between DOI batches (ms) |
+| `CONCURRENT_ROR_REQUESTS` | `5` | Parallel ROR requests |
+| `ROR_REQUEST_DELAY` | `100` | Delay between ROR batches (ms) |
 | `REQUEST_TIMEOUT` | `30000` | HTTP request timeout (ms) |
 | `MAX_RETRIES` | `3` | Maximum retry attempts |
-| `ENABLE_CACHING` | `false` | Enable citation caching |
-| `CACHING_TIME` | `432000000` | Cache TTL (ms) |
+| `ENABLE_CACHING` | `false` | Enable citation caching. Used only when `caching.enabled` is not in the file |
+| `CACHING_TIME` | `432000000` | Cache TTL (ms). Used only when `caching.ttlMs` is not in the file |
 | `VERBOSE_LOGGING` | `false` | Enable detailed logging |
 
 

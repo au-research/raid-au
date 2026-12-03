@@ -1,21 +1,23 @@
-# RAiD Agency App — Deployment Guide
+# RAiD Agency App: Deployment Guide
 
 The app is configured at runtime via a single `app-config.json` file fetched on every page load. This means environment-specific values (API URLs, Keycloak config, branding) can be updated **without rebuilding or redeploying** the application.
 
 ---
+
+For a quick table of the required and optional settings, see the [configuration reference](../configuration/README.md).
 
 ## app-config.json Structure
 
 ```json
 {
   "keycloak": {
-    "url": "https://iam.{env}.raid.org.au",
+    "url": "https://iam.{env}.example.org",
     "realm": "raid",
     "clientId": "your-client-id"
   },
-  "apiBaseUrl": "https://api.{env}.raid.org.au",
+  "apiBaseUrl": "https://api.{env}.example.org",
   "environment": "{env}",
-  "supportEmail": "contact@example.org",
+  "supportEmail": "support@example.org",
   "services": {
     "orcid": "https://orcid.{env}.example.org",
     "staticProd": "https://static.prod.example.org",
@@ -39,11 +41,11 @@ This is the neutral layout. Copy [app-config.template.json](../../../raid-agency
 URL fields must be absolute `http` or `https` URLs. See [Troubleshooting configuration banners](#troubleshooting-configuration-banners).
 
 **Optional fields:**
-- `services.invite` — omit if the invite feature is disabled
-- `googleAnalytics` — omit it, or either id in it, if you do not use Google Analytics. Nothing is loaded and no banner is shown. See [Google Analytics](#google-analytics-optional).
-- `contactEmail` — a second contact address, if the agency has one besides `supportEmail`
-- `organisation` — the organisation that runs the service, used by the About, Privacy and Usage Terms pages. See [Organisation](#organisation).
-- `theme`, `header`, `footer` — see [Branding](#branding). Omit them for the neutral look.
+- `services.invite`: omit if the invite feature is disabled
+- `googleAnalytics`: omit it, or either id in it, if you do not use Google Analytics. Nothing is loaded and no banner is shown. See [Google Analytics](#google-analytics-optional).
+- `contactEmail`: a second contact address, if the agency has one besides `supportEmail`
+- `organisation`: the organisation that runs the service, used by the About, Privacy and Usage Terms pages. See [Organisation](#organisation).
+- `theme`, `header`, `footer`: see [Branding](#branding). Omit them for the neutral look.
 
 ---
 
@@ -118,7 +120,7 @@ These sit at the top level of `app-config.json`, after the services and `app` se
 | Field | Values | Notes |
 |-------|--------|-------|
 | `theme` | MUI palette, typography, shape and mode | See [Theme fields](#theme-fields). Any field you leave out keeps its neutral value. |
-| `header.title` | text | Shown beside the logo |
+| `header.title` | text | Shown beside the logo. The neutral look has no title, because the logo already reads RAiD |
 | `header.logo.light` | image path | The logo shown in light mode. Neutral default `/raid-logo-light.svg` |
 | `header.logo.dark` | image path | The logo shown in dark mode. Neutral default `/raid-logo-dark.svg` |
 | `header.logo.alt` | text | The logo's alternative text. Neutral default `RAiD` |
@@ -178,7 +180,7 @@ ARDC is one provider. It uses the same mechanism as any other: its branding is a
 
 Each provider is responsible for its own branding content: its logo, colours, title, links, policy addresses and login page wording. ARDC does not create or maintain another provider's branding. A provider supplies:
 
-- **A Keycloak login theme** for its realm, or uses the neutral `raid-custom` theme with realm overrides. See [branding-customisation.md](../../../iam/doc/branding-customisation.md) and [login-page-configuration.md](../../../iam/doc/login-page-configuration.md). *Whether every provider must supply its own theme is awaiting confirmation from Matthias Liffers (RAID-1069).*
+- **A Keycloak login theme** for its realm, or uses the neutral `raid-custom` theme with realm overrides. See [branding-customisation.md](../../../iam/doc/branding-customisation.md) and [login-page-configuration.md](../../../iam/doc/login-page-configuration.md). *ARDC has not yet decided whether every provider must supply its own theme.*
 - **The branding sections** of its `app-config.json`, when its theme is a custom one.
 - **The `organisation` section** and the helpdesk and contact addresses. These are two different addresses: `supportEmail` (required, the helpdesk) and `contactEmail` (optional, a general contact).
 
@@ -212,7 +214,7 @@ This is the current ARDC deployment method. The app is served as a static site f
 
 - AWS CLI installed and configured
 - Access to the target environment's S3 bucket and CloudFront distribution
-- The correct `app-config.{env}.json` file
+- Your prepared `app-config.json` for the environment (copy `app-config-examples/app-config.template.json`)
 
 ### Environment → Resource Mapping
 
@@ -236,11 +238,11 @@ npm run build
 aws s3 sync dist/ s3://{env}-raid-ui-deployment/ --delete --exclude "app-config.json"
 ```
 
-> `app-config.json` is excluded from `dist/` by the build and excluded from the sync — the S3 config is never overwritten by a deployment.
+> `app-config.json` is excluded from `dist/` by the build and excluded from the sync, so the S3 config is never overwritten by a deployment.
 
 **3. Upload app-config.json (first time only)**
 ```sh
-aws s3 cp config/app-config.{env}.json s3://{env}-raid-ui-deployment/app-config.json
+aws s3 cp /path/to/your/app-config.json s3://{env}-raid-ui-deployment/app-config.json
 ```
 
 **4. Invalidate CloudFront cache**
@@ -293,7 +295,7 @@ For registration agencies deploying the app in a Docker container.
 docker build -t raid-agency-app:latest .
 ```
 
-### Option A — Volume Mount (Recommended)
+### Option A: Volume mount (Recommended)
 
 Place your `app-config.json` on the host machine and mount it into the container:
 
@@ -305,7 +307,7 @@ docker run -d \
   raid-agency-app:latest
 ```
 
-Or using Docker Compose — uncomment Option A in `docker-compose.yaml`:
+Or using Docker Compose, uncomment Option A in `docker-compose.yaml`:
 
 ```yaml
 services:
@@ -321,7 +323,7 @@ services:
 docker compose up -d
 ```
 
-### Option B — External Config URL
+### Option B: External config URL
 
 If your config is hosted at an external URL (your own S3, CDN, or any HTTPS endpoint), pass it as an environment variable. Nginx will proxy `/app-config.json` to that URL:
 
@@ -333,7 +335,7 @@ docker run -d \
   raid-agency-app:latest
 ```
 
-Or using Docker Compose — uncomment Option B in `docker-compose.yaml`:
+Or using Docker Compose, uncomment Option B in `docker-compose.yaml`:
 
 ```yaml
 services:
@@ -357,9 +359,9 @@ curl http://localhost/app-config.json
 
 ### Updating Config Only (no redeploy)
 
-**Option A:** Replace the file at the mounted host path — takes effect on next page load, no restart needed.
+**Option A:** Replace the file at the mounted host path. It takes effect on the next page load, with no restart needed.
 
-**Option B:** Update the file at the external URL — takes effect on next page load, no restart needed.
+**Option B:** Update the file at the external URL. It takes effect on the next page load, with no restart needed.
 
 ---
 
@@ -373,7 +375,7 @@ For registration agencies deploying the app in a Kubernetes cluster.
 - `app-config.json` prepared with your environment's values
 - Docker image pushed to a registry accessible by the cluster
 
-### Option A — ConfigMap (Recommended)
+### Option A: ConfigMap (Recommended)
 
 **1. Create the namespace**
 ```sh
@@ -443,7 +445,7 @@ kubectl get pods -n raid
 curl http://{EXTERNAL_IP}/app-config.json
 ```
 
-### Option B — External Config URL
+### Option B: External config URL
 
 If your config is hosted at an external HTTPS URL, set `APP_CONFIG_URL` in the deployment:
 
@@ -458,7 +460,7 @@ containers:
 
 ### Updating Config Only (no pod restart required for Option B)
 
-**Option A — Update the ConfigMap**
+**Option A: Update the ConfigMap**
 ```sh
 kubectl create configmap raid-app-config \
   --from-file=app-config.json=/path/to/your/updated/app-config.json \
@@ -466,15 +468,15 @@ kubectl create configmap raid-app-config \
   --dry-run=client -o yaml | kubectl apply -f -
 ```
 
-Kubernetes automatically propagates ConfigMap updates to mounted volumes within ~1 minute — no pod restart required. If you need the change to take effect immediately:
+Kubernetes automatically propagates ConfigMap updates to mounted volumes within about a minute, so no pod restart is required. If you need the change to take effect immediately:
 ```sh
 kubectl rollout restart deployment/raid-agency-app --namespace raid
 kubectl rollout status deployment/raid-agency-app --namespace raid
 ```
 
-**Option B — Update file at external URL**
+**Option B: Update the file at the external URL**
 
-Update the file at the external URL — takes effect on next page load, no pod restart needed.
+Update the file at the external URL. It takes effect on the next page load, with no pod restart needed.
 
 ---
 
@@ -482,11 +484,11 @@ Update the file at the external URL — takes effect on next page load, no pod r
 
 | Deployment | Config location | Update without redeploy? |
 |------------|-----------------|--------------------------|
-| AWS S3 + CloudFront | S3 bucket root | Yes — upload + CloudFront invalidation |
-| Docker volume mount | Host file path | Yes — replace file |
-| Docker external URL | Any HTTPS URL | Yes — update file at URL |
-| Kubernetes ConfigMap | ConfigMap + pod volume | Yes — update ConfigMap (auto-propagates ~1 min) |
-| Kubernetes external URL | Any HTTPS URL | Yes — update file at URL |
+| AWS S3 + CloudFront | S3 bucket root | Yes: upload, then invalidate CloudFront |
+| Docker volume mount | Host file path | Yes: replace the file |
+| Docker external URL | Any HTTPS URL | Yes: update the file at the URL |
+| Kubernetes ConfigMap | ConfigMap + pod volume | Yes: update the ConfigMap (it propagates in about a minute) |
+| Kubernetes external URL | Any HTTPS URL | Yes: update the file at the URL |
 
 ---
 

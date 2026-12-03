@@ -103,7 +103,7 @@ The RAiD Agency Static App is a web application that fetches, processes, enriche
 
 | Command                | Action                                                           |
 | :--------------------- | :--------------------------------------------------------------- |
-| `npm ci`               | Installs dependencies (use this — `npm install` has a known bug with npm v11 + Node 24) |
+| `npm ci`               | Installs dependencies (use this, because `npm install` has a known bug with npm v11 + Node 24) |
 | `npm run scripts`      | Fetches latest RAiD data                                         |
 | `npm run dev`          | Starts local dev server at `localhost:4321` (runs scripts first) |
 | `npm run build`        | Build production site to `./dist/` (runs scripts first)          |
@@ -126,15 +126,19 @@ Copy `app-config.template.json` to `public/app-config.json` and fill in your val
   "raidEnv": "prod",
   "appUrl": "https://app.your-env.raid.org.au",
   "siteUrl": "https://static.your-env.raid.org.au",
+  "supportEmail": "support@your-agency.example.org",
+  "contactEmail": "contact@your-agency.example.org",
   "raidResolverUrl": "https://raid.org/",
   "analytics": {
     "gaMeasurementId": "G-XXXXXXXXXX"
   },
   "caching": { "enabled": true, "ttlMs": 432000000 },
   "header": { "topBar": { "show": false, ... } },
-  "footer": { "show": false, ... }
+  "footer": { "show": true, "variant": "generic", ... }
 }
 ```
+
+`supportEmail` is also **required**. It is the helpdesk address shown in the footer, and `npm run build` and `npm run dev` stop with an error if it is missing or blank. It can only be set in `public/app-config.json`. `contactEmail` is optional. See the [configuration reference](../doc/UI/configuration/README.md) for every required and optional setting.
 
 `appUrl` is **required**. It is the base URL of your RAiD web app (for ARDC environments, for example `https://app.prod.raid.org.au`). The landing pages use it for the "Show in RAiD App", "Edit in RAiD App" and "new RAiD" links, so each agency's links go to its own app. A trailing slash is optional. It can only be set in `public/app-config.json`, not as an environment variable, and `npm run build` and `npm run dev` stop with an error if it is missing. Like `raidEnv` and `siteUrl`, it is baked into the static HTML, so changing it needs a rebuild.
 
