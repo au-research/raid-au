@@ -62,8 +62,8 @@ outage, which can't help and takes the researcher endpoints down.
 * At `alert-threshold` (default 5) the updater logs an error naming the last
   failure, and again on each further failure. The `invitationEmail` health
   indicator, and so `/actuator/health`, reports DOWN until the run ends.
-  Gauge `orcid_updater.invitation.send.consecutive_failures` and counter
-  `orcid_updater.invitation.sends` (by outcome) are registered.
+  Gauge `orcid.updater.invitation.send.consecutive.failures` and counter
+  `orcid.updater.invitation.sends` (by outcome) are registered.
 * `invitationEmail` is not in the liveness or readiness groups. The README
   now tells RAs to restart on `/actuator/health/liveness`, route traffic on
   `/actuator/health/readiness` and alert on `/actuator/health`.
