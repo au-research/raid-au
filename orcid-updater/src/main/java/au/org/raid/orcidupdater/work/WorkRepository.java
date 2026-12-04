@@ -152,6 +152,31 @@ public class WorkRepository {
         }
     }
 
+    /** Items of this kind that ran out of attempts and wait for operators. */
+    public long countFailed(final Kind kind) {
+        return jdbcClient.sql("SELECT count(*) FROM work_item WHERE kind = :kind AND failed_at IS NOT NULL")
+                .param("kind", kind.name())
+                .query(Long.class)
+                .single();
+    }
+
+    /**
+     * Items of this kind due before {@code dueBefore} that no instance holds: claimDue would have
+     * taken them, so the worker has stopped or can't keep up.
+     */
+    public long countOverdue(final Kind kind, final Instant now, final Instant dueBefore) {
+        return jdbcClient.sql("""
+                        SELECT count(*) FROM work_item
+                        WHERE kind = :kind AND failed_at IS NULL AND next_attempt_at < :dueBefore
+                          AND (claimed_until IS NULL OR claimed_until < :now)
+                        """)
+                .param("kind", kind.name())
+                .param("now", utc(now))
+                .param("dueBefore", utc(dueBefore))
+                .query(Long.class)
+                .single();
+    }
+
     private void release(final WorkItem item) {
         jdbcClient.sql("UPDATE work_item SET claimed_until = NULL WHERE kind = :kind AND item_key = :key")
                 .param("kind", item.kind().name())

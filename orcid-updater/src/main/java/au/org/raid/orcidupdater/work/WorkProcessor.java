@@ -44,8 +44,24 @@ public class WorkProcessor {
     private final OrcidWriter orcidWriter;
     private final IdReplacementService idReplacementService;
     private final InvitationSendService invitationSendService;
+    private final WorkMetrics workMetrics;
     private final OrcidUpdaterProperties properties;
     private final Clock clock;
+
+    /**
+     * One poll: keeps taking batches while they come back full, so a backlog doesn't wait a poll
+     * per batch. A failure (e.g. the database down) is logged and counted; the next poll tries again.
+     */
+    public void poll() {
+        try {
+            while (processDue() >= properties.getWork().getBatchSize()) {
+                log.debug("Full batch processed; taking the next");
+            }
+        } catch (final RuntimeException e) {
+            workMetrics.pollFailed();
+            log.error("Work queue poll failed", e);
+        }
+    }
 
     /** @return how many items were taken, so the caller can carry on while the queue is full */
     public int processDue() {
