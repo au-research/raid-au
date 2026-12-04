@@ -69,7 +69,9 @@ and the updater answers straight away. The work itself is queued in the
 When the RAiD API or Keycloak can't be reached, the item is tried again,
 waiting longer each time. After the last attempt it stays in `work_item`
 with `failed_at` and `failure` set, for operators, until the same RAiD or
-researcher is queued again.
+researcher is queued again. The `orcid.updater.work.failed` and
+`orcid.updater.work.overdue` gauges show these and a stopped worker (see
+[Metrics](#metrics)).
 
 ## What it writes to ORCID
 
@@ -169,6 +171,7 @@ required setting is missing, and the startup error names each one.
 | `ORCID_UPDATER_WORK_MAX_ATTEMPTS` | no | Default `5`. Attempts per item while the RAiD API or Keycloak can't be reached |
 | `ORCID_UPDATER_WORK_INITIAL_BACKOFF` | no | Default `30s`. Wait before the second attempt, doubled before each later one |
 | `ORCID_UPDATER_WORK_CLAIM_TIMEOUT` | no | Default `5m`. How long an instance may hold an item before another may take it over |
+| `ORCID_UPDATER_WORK_OVERDUE_AFTER` | no | Default `10m`. How long past due an item no instance holds must be to count as overdue (see [Metrics](#metrics)) |
 | `ORCID_UPDATER_BOUNCE_IMAP_HOST` | no | The bounce mailbox's IMAP server (see [Bounces](#bounces)). Unset: bounces are not read |
 | `ORCID_UPDATER_BOUNCE_IMAP_PORT` | no | Default `993` |
 | `ORCID_UPDATER_BOUNCE_IMAP_USERNAME` | with a host | |
@@ -331,12 +334,52 @@ The updater's own meters (Prometheus names in brackets):
 | `orcid.updater.invitation.sends` (`orcid_updater_invitation_sends_total`) | counter | `outcome`: `sent`, `sent_after_wait_limit`, `address_rejected`, `service_failure`, `bounced`, `bounced_on_policy` | Invitation send attempts and bounces |
 | `orcid.updater.invitation.send.consecutive.failures` (`orcid_updater_invitation_send_consecutive_failures`) | gauge | | Service failures in a row, across every instance (see [Health and alerts](#health-and-alerts)) |
 | `orcid.updater.id.replacements` (`orcid_updater_id_replacements_total`) | counter | `outcome`: `REPLACED`, `TYPED_ID_GONE`, `REJECTED`, `RAID_NOT_FOUND` | Typed iDs replaced with the iD the researcher signed in with |
+| `orcid.updater.work.failed` (`orcid_updater_work_failed`) | gauge | `kind`: `STATUS`, `RAID_SYNC`, `ID_REPLACEMENT`, `INVITATION_SEND` | Work items that ran out of attempts and wait for operators (`failed_at` set). Cleared when the same item is queued again |
+| `orcid.updater.work.overdue` (`orcid_updater_work_overdue`) | gauge | `kind`, as above | Work items due more than `ORCID_UPDATER_WORK_OVERDUE_AFTER` ago that no instance holds: the worker has stopped or can't keep up |
+| `orcid.updater.orcid.write.failed` (`orcid_updater_orcid_write_failed`) | gauge | | ORCID entries whose last write failed. Not retried in the background: tried again when the RAiD is next saved |
+| `orcid.updater.work.poll.failures` (`orcid_updater_work_poll_failures_total`) | counter | | Polls of the work queue that failed as a whole, for example with the database down |
 
 Every outcome is published at zero from startup. The counters count this
-instance only, so sum them across instances; the gauge is read from the
-database, so every instance reports the same value. No metric or tag holds
-an ORCID iD, an email address or a token. Spring Boot's standard JVM, HTTP
-and database pool metrics are published as well.
+instance only, so sum them across instances. The gauges are read from the
+database when scraped, so every instance reports the same value, the
+values survive restarts, and they keep reporting when the worker has
+stopped. When the database can't be read, a gauge reports no data (`NaN`)
+rather than zero. No metric or tag holds an ORCID iD, an email address or a
+token. Spring Boot's standard JVM, HTTP and database pool metrics are
+published as well.
+
+### Suggested alert rules
+
+Take the maximum of a gauge across instances and the sum of a counter's
+increase. In Prometheus:
+
+```yaml
+groups:
+  - name: orcid-updater
+    rules:
+      - alert: OrcidUpdaterWorkFailed
+        # an item ran out of attempts; its failure column says why
+        expr: max by (kind) (orcid_updater_work_failed) > 0
+      - alert: OrcidUpdaterWorkOverdue
+        # the worker has stopped or can't keep up
+        expr: max by (kind) (orcid_updater_work_overdue) > 0
+        for: 15m
+      - alert: OrcidUpdaterWorkPollFailing
+        expr: sum(increase(orcid_updater_work_poll_failures_total[15m])) > 0
+      - alert: OrcidUpdaterOrcidWritesFailing
+        # failed entries stay failed until their RAiD is saved again, so alert on a rise
+        expr: max(delta(orcid_updater_orcid_write_failed[1h])) > 0
+      - alert: OrcidUpdaterIdReplacementRejected
+        # the RAiD API refused to replace a typed iD, e.g. the RAiD already lists the signed-in iD
+        expr: sum(increase(orcid_updater_id_replacements_total{outcome="REJECTED"}[1h])) > 0
+      - alert: OrcidUpdaterInvitationEmailsFailing
+        # the same condition that sets invitationEmail DOWN; use your ORCID_UPDATER_INVITATION_ALERT_THRESHOLD
+        expr: max(orcid_updater_invitation_send_consecutive_failures) >= 5
+```
+
+Each alert names a condition, not its cause: look in the updater's log,
+and in the `failure` column of `work_item` or `orcid_entry`, for the
+cause.
 
 ## Local development
 

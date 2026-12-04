@@ -81,6 +81,7 @@ class OrcidUpdaterPropertiesTest {
             assertThat(properties.getWork().isEnabled()).isTrue();
             assertThat(properties.getWork().getMaxAttempts()).isEqualTo(5);
             assertThat(properties.getWork().getInitialBackoff()).isEqualTo(Duration.ofSeconds(30));
+            assertThat(properties.getWork().getOverdueAfter()).isEqualTo(Duration.ofMinutes(10));
             final var landingPage = properties.getInvitation().getLandingPage();
             assertThat(landingPage.getBaseUrl()).isEqualTo("https://raid.org/");
             assertThat(landingPage.getCheckInterval()).isEqualTo(Duration.ofMinutes(15));
@@ -250,6 +251,7 @@ class OrcidUpdaterPropertiesTest {
         environment.put("ORCID_UPDATER_WORK_MAX_ATTEMPTS", "8");
         environment.put("ORCID_UPDATER_WORK_INITIAL_BACKOFF", "1m");
         environment.put("ORCID_UPDATER_WORK_CLAIM_TIMEOUT", "10m");
+        environment.put("ORCID_UPDATER_WORK_OVERDUE_AFTER", "30m");
 
         runner.withInitializer(context -> context.getEnvironment().getPropertySources().addFirst(
                         new SystemEnvironmentPropertySource("systemEnvironment", environment)))
@@ -290,6 +292,7 @@ class OrcidUpdaterPropertiesTest {
                     assertThat(work.getMaxAttempts()).isEqualTo(8);
                     assertThat(work.getInitialBackoff()).isEqualTo(Duration.ofMinutes(1));
                     assertThat(work.getClaimTimeout()).isEqualTo(Duration.ofMinutes(10));
+                    assertThat(work.getOverdueAfter()).isEqualTo(Duration.ofMinutes(30));
                 });
     }
 

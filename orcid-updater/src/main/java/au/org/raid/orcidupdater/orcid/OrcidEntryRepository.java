@@ -41,6 +41,13 @@ public class OrcidEntryRepository {
                 .list();
     }
 
+    /** Entries whose last write to ORCID failed. Tried again when their RAiD is next saved. */
+    public long countFailed() {
+        return jdbcClient.sql("SELECT count(*) FROM orcid_entry WHERE failure IS NOT NULL")
+                .query(Long.class)
+                .single();
+    }
+
     public void recordSuccess(final String orcidId, final String raidHandle, final long putCode, final Instant at) {
         jdbcClient.sql("""
                         INSERT INTO orcid_entry (orcid_id, raid_handle, put_code, last_attempt_at, last_success_at, failure)

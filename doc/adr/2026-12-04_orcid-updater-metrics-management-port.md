@@ -3,7 +3,8 @@
 * Status: proposed
 * Who: proposed by RL
 * When: 2026-12-04
-* Related: RAID-1093 (story), RAID-1103 (this change), RAID-1094 (RAiD AU alarms),
+* Related: RAID-1093 (story), RAID-1103 (this change), RAID-1104 (background work gauges),
+  RAID-1094 (RAiD AU alarms),
   [invitation send failures and alerts](2026-12-02_invitation-send-failures-and-alerts.md),
   [per-RA ORCID updater ADR](2026-10-23_per-ra-orcid-updater.md)
 
@@ -50,6 +51,22 @@ the container and on the load balancer's target group.
 * Every counter outcome is registered at zero on startup, so an alert rule
   has a series before the first event.
 
+* Background work (RAID-1104) adds gauges `orcid.updater.work.failed{kind}`,
+  `orcid.updater.work.overdue{kind}` and `orcid.updater.orcid.write.failed`,
+  and the counter `orcid.updater.work.poll.failures`.
+  * The gauges run a count query on the database each time they are
+    scraped. They are not refreshed on a schedule: the worker runs on
+    Spring's single scheduler thread, so a scheduled refresh would stop
+    when the worker hangs, and the overdue gauge would read zero exactly
+    when it matters.
+  * A gauge that can't read the database reports NaN, so a scrape shows no
+    data rather than a reassuring zero.
+  * Overdue means due more than `ORCID_UPDATER_WORK_OVERDUE_AFTER`
+    (default 10 minutes) ago and not held by any instance, the same
+    condition under which `claimDue` would take the item.
+  * The poll loop moved from `WorkScheduler` into `WorkProcessor.poll()`,
+    so the failure counter exists whether or not the scheduler runs.
+
 
 # Consequences
 
@@ -67,6 +84,10 @@ the container and on the load balancer's target group.
 * Counters are per instance; the consecutive-failures gauge is read from
   the database, so every instance reports the same value. Alert rules sum
   the counters and take the maximum of the gauge.
+* Each scrape runs nine small count queries (two per work kind, and one
+  for ORCID entries). The `work_item` table holds only pending and failed
+  items; `orcid_entry` has one row per contributor and RAiD and has no
+  index on `failure`, which is fine at a scrape every 15 to 60 seconds.
 * The iD replacement outcome tags are upper case (`REPLACED`), unlike the
   send outcomes (`sent`). They are kept as they are in this change.
 

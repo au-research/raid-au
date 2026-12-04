@@ -93,7 +93,11 @@ class ManagementPortIntTest {
                 .contains("orcid_updater_invitation_sends_total{outcome=\"sent\"} 0.0")
                 .contains("orcid_updater_invitation_sends_total{outcome=\"bounced_on_policy\"} 0.0")
                 .contains("orcid_updater_invitation_send_consecutive_failures ")
-                .contains("orcid_updater_id_replacements_total{outcome=\"REPLACED\"} 0.0");
+                .contains("orcid_updater_id_replacements_total{outcome=\"REPLACED\"} 0.0")
+                .contains("orcid_updater_work_failed{kind=\"STATUS\"} 0.0")
+                .contains("orcid_updater_work_overdue{kind=\"INVITATION_SEND\"} 0.0")
+                .contains("orcid_updater_orcid_write_failed 0.0")
+                .contains("orcid_updater_work_poll_failures_total 0.0");
     }
 
     @Test
