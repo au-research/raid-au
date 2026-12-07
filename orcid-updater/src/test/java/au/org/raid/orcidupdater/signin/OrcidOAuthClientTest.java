@@ -109,7 +109,9 @@ class OrcidOAuthClientTest {
 
         server.reset();
         server.expect(requestTo(TOKEN_URL)).andRespond(withException(new IOException("connection reset")));
-        assertThatThrownBy(() -> client.exchange("code")).isInstanceOf(OrcidSignInFailedException.class);
+        assertThatThrownBy(() -> client.exchange("Q70Y3A")).isInstanceOf(OrcidSignInFailedException.class)
+                .hasMessage("ORCID token exchange failed: IOException: connection reset")
+                .hasMessageNotContaining("Q70Y3A");
     }
 
     @Test
@@ -143,7 +145,9 @@ class OrcidOAuthClientTest {
         server.reset();
         server.expect(requestTo(REVOKE_URL)).andRespond(withException(new IOException("connection reset")));
         assertThatThrownBy(() -> client.revoke("access-token-value"))
-                .isInstanceOfSatisfying(OrcidWriteException.class, e -> assertThat(e.getKind()).isEqualTo(Kind.RETRYABLE));
+                .isInstanceOfSatisfying(OrcidWriteException.class, e -> assertThat(e.getKind()).isEqualTo(Kind.RETRYABLE))
+                .hasMessage("ORCID token revocation failed: IOException: connection reset")
+                .hasMessageNotContaining("access-token-value");
 
         server.reset();
         server.expect(requestTo(REVOKE_URL)).andRespond(withStatus(HttpStatus.UNAUTHORIZED)

@@ -1,6 +1,7 @@
 package au.org.raid.orcidupdater.signin;
 
 import au.org.raid.orcidupdater.config.OrcidUpdaterProperties;
+import au.org.raid.orcidupdater.net.ConnectionFailure;
 import au.org.raid.orcidupdater.orcid.OrcidWriteException;
 import au.org.raid.orcidupdater.orcid.OrcidWriteException.Kind;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -84,7 +85,7 @@ public class OrcidOAuthClient {
             // the body is not logged: it can echo the request
             throw new OrcidSignInFailedException("ORCID token exchange returned " + e.getStatusCode().value());
         } catch (final ResourceAccessException e) {
-            throw new OrcidSignInFailedException("ORCID token exchange failed: " + e.getClass().getSimpleName());
+            throw new OrcidSignInFailedException("ORCID token exchange failed: " + ConnectionFailure.describe(e));
         }
 
         if (response == null || isBlank(response.accessToken()) || response.orcid() == null
@@ -122,7 +123,7 @@ public class OrcidOAuthClient {
             throw new OrcidWriteException(status.is5xxServerError() || status.isSameCodeAs(HttpStatus.TOO_MANY_REQUESTS)
                     ? Kind.RETRYABLE : Kind.REJECTED, message);
         } catch (final ResourceAccessException e) {
-            throw new OrcidWriteException(Kind.RETRYABLE, "ORCID token revocation failed: " + e.getClass().getSimpleName());
+            throw new OrcidWriteException(Kind.RETRYABLE, "ORCID token revocation failed: " + ConnectionFailure.describe(e));
         }
     }
 
