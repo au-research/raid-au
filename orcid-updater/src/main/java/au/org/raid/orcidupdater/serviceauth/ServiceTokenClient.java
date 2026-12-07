@@ -1,6 +1,7 @@
 package au.org.raid.orcidupdater.serviceauth;
 
 import au.org.raid.orcidupdater.config.OrcidUpdaterProperties;
+import au.org.raid.orcidupdater.net.ConnectionFailure;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JOSEObjectType;
@@ -79,7 +80,8 @@ public class ServiceTokenClient {
             throw new ServiceTokenException("Keycloak returned %d for the updater's token request (%s)"
                     .formatted(e.getStatusCode().value(), errorCode(e)));
         } catch (final ResourceAccessException e) {
-            throw new ServiceTokenException("Keycloak unreachable for the updater's token request");
+            throw new ServiceTokenException("Keycloak unreachable for the updater's token request: "
+                    + ConnectionFailure.describe(e));
         }
         if (response == null || !response.hasNonNull("access_token")) {
             throw new ServiceTokenException("Keycloak's token response has no access token");
