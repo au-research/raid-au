@@ -14,15 +14,21 @@ const embargoedRaids = JSON.parse(
 );
 const embargoedHandles = new Set(embargoedRaids.map((/** @type {{ handle: string }} */ r) => r.handle));
 
-// Read siteUrl from app-config.json; fall back to prod default if absent.
-let siteUrl = "https://static.prod.raid.org.au";
+// siteUrl is required: there is no default, so one agency's address can never
+// end up in another agency's sitemap or links.
+let siteUrl = "";
 try {
   const appConfig = JSON.parse(
     readFileSync(resolve(__dirname, "public/app-config.json"), "utf-8")
   );
-  if (appConfig.siteUrl) siteUrl = appConfig.siteUrl;
+  if (typeof appConfig.siteUrl === "string") siteUrl = appConfig.siteUrl.trim();
 } catch {
-  // file absent — use default
+  // file absent or unreadable: reported below
+}
+if (!siteUrl) {
+  throw new Error(
+    'siteUrl is missing from public/app-config.json. Set it to the public address this site is served from, for example "https://static.your-env.raid.org.au".'
+  );
 }
 
 // https://astro.build/config

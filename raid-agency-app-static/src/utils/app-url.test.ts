@@ -25,26 +25,17 @@ describe("resolveAppUrl", () => {
   });
 
   describe("when appUrl is unset", () => {
-    it.each(["prod", "demo", "stage", "test"])(
-      "maps raidEnv %s to the ARDC app URL",
+    it.each(["prod", "demo", "stage", "test", "dev", "", undefined])(
+      "does not build an ARDC address from raidEnv %s",
       (raidEnv) => {
-        expect(resolveAppUrl({ raidEnv })).toBe(
-          `https://app.${raidEnv}.raid.org.au`
-        );
+        expect(resolveAppUrl({ raidEnv })).toBe("http://localhost:7080");
       }
     );
 
     it("treats a blank appUrl as unset", () => {
       expect(resolveAppUrl({ appUrl: "   ", raidEnv: "prod" })).toBe(
-        "https://app.prod.raid.org.au"
+        "http://localhost:7080"
       );
     });
-
-    it.each(["dev", "unknown", "", undefined])(
-      "falls back to localhost for raidEnv %s",
-      (raidEnv) => {
-        expect(resolveAppUrl({ raidEnv })).toBe("http://localhost:7080");
-      }
-    );
   });
 });

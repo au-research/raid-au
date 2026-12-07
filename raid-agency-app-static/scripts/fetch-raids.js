@@ -115,6 +115,7 @@ function validateConfig() {
     iamClientSecret: config.iamClientSecret,
     raidEnv: config.raidEnv,
     appUrl: config.appUrl,
+    siteUrl: config.siteUrl,
     supportEmail: config.supportEmail,
   };
   const missing = Object.entries(required).filter(([, v]) => !v).map(([k]) => k);
@@ -124,6 +125,9 @@ function validateConfig() {
     console.error('Set them in public/app-config.json or as environment variables.');
     if (missing.includes('appUrl')) {
       console.error('appUrl (base URL of your RAiD web app, used for the Show, Edit and new RAiD links) can only be set in public/app-config.json.');
+    }
+    if (missing.includes('siteUrl')) {
+      console.error('siteUrl (the public address this site is served from, for example https://static.your-env.raid.org.au, used for the sitemap and the related RAiD links) can only be set in public/app-config.json.');
     }
     if (missing.includes('supportEmail')) {
       console.error('supportEmail (the helpdesk address shown in the footer) can only be set in public/app-config.json.');
