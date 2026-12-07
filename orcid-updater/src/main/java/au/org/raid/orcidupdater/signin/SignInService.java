@@ -1,6 +1,5 @@
 package au.org.raid.orcidupdater.signin;
 
-import au.org.raid.orcidupdater.config.OrcidUpdaterProperties;
 import au.org.raid.orcidupdater.crypto.InvitationLinkToken;
 import au.org.raid.orcidupdater.crypto.LinkCipher;
 import au.org.raid.orcidupdater.crypto.TokenCipher;
@@ -48,7 +47,6 @@ public class SignInService {
     private final TokenCipher tokenCipher;
     private final InvitedEmailCheck invitedEmailCheck;
     private final WorkQueue workQueue;
-    private final OrcidUpdaterProperties properties;
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
 
@@ -73,8 +71,8 @@ public class SignInService {
             // a link whose fingerprint doesn't open was altered, so it is treated as unknown
             throw new InvalidInvitationLinkException(Reason.UNKNOWN);
         }
-        // without Remember me an unopened fingerprint just means the sign-in can't be confirmed
-        // by email, so a different iD is held for the minter
+        // without Remember me an unopened fingerprint just means a different iD can't be confirmed
+        // by email, so it is refused at the callback
         final var emailHash = rememberMe ? invitedEmailHash.get() : null;
 
         final var state = new byte[STATE_BYTES];
@@ -93,7 +91,10 @@ public class SignInService {
      *
      * @throws InvalidOAuthStateException     the state matches no sign-in in progress, or there is no code
      * @throws InvalidInvitationLinkException the invitation was used or expired while the researcher was at ORCID
-     * @throws OrcidSignInFailedException     ORCID would not exchange the code
+     * @throws OrcidSignInFailedException     ORCID would not exchange the code, or the email addresses
+     *                                        of a different iD could not be read
+     * @throws OrcidIdMismatchException       the researcher signed in as a different iD and the invited
+     *                                        email address isn't a verified address on its record
      */
     public SignInResult completeSignIn(final String state, final String code, final String error) {
         if (state == null || state.isBlank()) {
@@ -133,15 +134,22 @@ public class SignInService {
         final var emailCheck = asTyped ? null : invitedEmailCheck.check(
                 attempt.invitedEmailHash() != null ? attempt.invitedEmailHash() : attempt.emailHash(),
                 orcidId, signIn.accessToken());
-        final var held = emailCheck != null && !emailCheck.confirmed();
-        // consent links the invited address to this iD, and a later invitation to that address then
-        // counts as confirmed, so it is never recorded for a sign-in the minter still has to accept
-        final var remembered = attempt.emailHash() != null && !held;
-        final var holdExpiresAt = held ? now.plus(properties.getInvitation().getExpiry()) : null;
+        if (emailCheck == InvitedEmailCheck.Outcome.READ_FAILED) {
+            // nothing stored and the link still works, so the researcher can try again
+            throw new OrcidSignInFailedException("Invitation " + invitation.id()
+                    + ": signed in as a different iD, and its email addresses could not be read");
+        }
+        if (emailCheck != null && !emailCheck.confirmed()) {
+            // nothing stored and the link still works: the researcher can sign in as the typed iD,
+            // or ask the minter to correct it. The token is dropped, not kept.
+            log.info("Invitation {}: signed in as a different iD, refused: {}", invitation.id(), emailCheck);
+            throw new OrcidIdMismatchException(orcidId, invitation.orcidId());
+        }
+        final var remembered = attempt.emailHash() != null;
 
         transactionTemplate.executeWithoutResult(status -> {
             invitationRepository.lockOrcidId(orcidId);
-            if (!invitationRepository.markUsed(invitation.id(), orcidId, now, holdExpiresAt)) {
+            if (!invitationRepository.markUsed(invitation.id(), orcidId, now)) {
                 // another callback for the same link got here first; this token is not kept
                 throw new InvalidInvitationLinkException(Reason.USED);
             }
@@ -155,9 +163,6 @@ public class SignInService {
                 // the worker pushes AUTHENTICATED to the RAiD API and writes this person's RAiDs to ORCID
                 workQueue.requestStatus(orcidId);
                 workQueue.requestRaidSync(invitation.raidHandle());
-            } else if (held) {
-                // the RAiD keeps the typed iD, which now shows the minter a sign-in to accept
-                workQueue.requestStatus(invitation.orcidId());
             } else {
                 // the RAiD names the typed iD, so the worker first replaces it with this one; it then
                 // pushes this iD's status and syncs the RAiD itself
@@ -167,14 +172,9 @@ public class SignInService {
             }
         });
 
-        if (held) {
-            log.info("Invitation {}: authenticated as a different iD, held for the minter: {}",
-                    invitation.id(), emailCheck);
-        } else {
-            log.info("Invitation {}: authenticated, iD as typed {}, email check {}, remember me {}",
-                    invitation.id(), asTyped, asTyped ? "not needed" : emailCheck, remembered);
-        }
-        return SignInResult.authenticated(invitation, orcidId, remembered, held);
+        log.info("Invitation {}: authenticated, iD as typed {}, email check {}, remember me {}",
+                invitation.id(), asTyped, asTyped ? "not needed" : emailCheck, remembered);
+        return SignInResult.authenticated(invitation, orcidId, remembered);
     }
 
     private static InvitationLinkToken parse(final String linkToken) {
@@ -206,22 +206,19 @@ public class SignInService {
     /**
      * Contract schema AuthenticationResult: what the app shows after ORCID sends the researcher
      * back. {@code orcidId} is the iD the researcher signed in with and is null when declined;
-     * it can differ from {@code typedOrcidId}, the iD the minter entered. {@code heldForMinter}
-     * is true when it differs and the invited email address could not be confirmed on the
-     * researcher's ORCID record, so the RAiD keeps the typed iD until the minter acts.
+     * it can differ from {@code typedOrcidId}, the iD the minter entered, only when the invited
+     * email address is a verified address on the researcher's ORCID record.
      */
     public record SignInResult(Outcome outcome, String orcidId, String typedOrcidId, String raidTitle,
-                               String servicePointName, boolean remembered, boolean heldForMinter,
-                               Instant invitationExpiresAt) {
+                               String servicePointName, boolean remembered, Instant invitationExpiresAt) {
         static SignInResult declined(final Invitation invitation) {
             return new SignInResult(Outcome.DECLINED, null, invitation.orcidId(), invitation.raidTitle(),
-                    invitation.servicePointName(), false, false, invitation.expiresAt());
+                    invitation.servicePointName(), false, invitation.expiresAt());
         }
 
-        static SignInResult authenticated(final Invitation invitation, final String orcidId, final boolean remembered,
-                                          final boolean heldForMinter) {
+        static SignInResult authenticated(final Invitation invitation, final String orcidId, final boolean remembered) {
             return new SignInResult(Outcome.AUTHENTICATED, orcidId, invitation.orcidId(), invitation.raidTitle(),
-                    invitation.servicePointName(), remembered, heldForMinter, invitation.expiresAt());
+                    invitation.servicePointName(), remembered, invitation.expiresAt());
         }
     }
 }

@@ -29,18 +29,14 @@ public class ContributorStatusService {
     /**
      * The status of this iD itself, as pushed to the RAiD API. An authenticated token comes
      * first; then a pending invitation, so someone who revoked access and was invited again is
-     * waiting, not revoked; then a sign-in as a different iD held for the minter.
+     * waiting, not revoked.
      */
     public ContributorStatus statusOf(final String orcidId) {
         if (researcherRepository.findAccessToken(orcidId).isPresent()) {
             return ContributorStatus.AUTHENTICATED;
         }
-        final var now = clock.instant();
-        if (invitationRepository.findPendingExpiry(orcidId, now).isPresent()) {
+        if (invitationRepository.findPendingExpiry(orcidId, clock.instant()).isPresent()) {
             return ContributorStatus.AWAITING_AUTHENTICATION;
-        }
-        if (invitationRepository.hasActiveHold(orcidId, now)) {
-            return ContributorStatus.MISMATCHED_ID;
         }
         if (researcherRepository.isRevoked(orcidId)) {
             return ContributorStatus.AUTHENTICATION_REVOKED;
@@ -51,16 +47,12 @@ public class ContributorStatusService {
     /**
      * For GET /contributors/status. Unlike {@link #statusOf}, an iD whose invitation was used to
      * sign in as a different, still authenticated iD reports AUTHENTICATED with that iD, so the
-     * RAiD API can replace the typed one. A sign-in held for the minter is not reported this way.
+     * RAiD API can replace the typed one.
      */
     public Status lookup(final String orcidId) {
         final var own = statusOf(orcidId);
         if (own == ContributorStatus.AUTHENTICATED) {
             return new Status(orcidId, own, orcidId);
-        }
-        if (own == ContributorStatus.MISMATCHED_ID) {
-            // the signed-in iD is for the minter to see, not the RAiD API
-            return new Status(orcidId, own, null);
         }
         return invitationRepository.findOtherAuthenticatedOrcidId(orcidId)
                 .filter(other -> researcherRepository.findAccessToken(other).isPresent())

@@ -136,7 +136,7 @@ class ResearcherDeletionIntTest {
         final var now = Instant.now();
         final var used = UUID.randomUUID();
         invitationRepository.insert(used, randomBytes(), typedId, raid(HANDLE), now, now.plus(Duration.ofDays(14)));
-        invitationRepository.markUsed(used, orcidId, now, null);
+        invitationRepository.markUsed(used, orcidId, now);
         final var pending = UUID.randomUUID();
         invitationRepository.insert(pending, randomBytes(), orcidId, raid(OTHER_HANDLE), now, now.plus(Duration.ofDays(14)));
         oauthStateRepository.insert(randomBytes(), pending, emailHasher.hash(email(orcidId)),

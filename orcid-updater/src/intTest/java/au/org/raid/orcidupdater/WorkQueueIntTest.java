@@ -57,9 +57,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * Background work against a real PostgreSQL: the work queue, the expiry and hold sweeps, the
- * processor's status and RAiD flows, and the stored service key. The RAiD API, ORCID and ROR are
- * stubbed.
+ * Background work against a real PostgreSQL: the work queue, the expiry sweep, the processor's
+ * status and RAiD flows, and the stored service key. The RAiD API, ORCID and ROR are stubbed.
  */
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -168,10 +167,6 @@ class WorkQueueIntTest {
     }
 
     private static JsonNode raid(final String accessType) throws Exception {
-        return raid(accessType, ID);
-    }
-
-    private static JsonNode raid(final String accessType, final String contributorId) throws Exception {
         return new ObjectMapper().readTree("""
                 {"identifier": {"id": "https://raid.org/%s", "owner": {"id": "%s"}},
                  "access": {"type": {"id": "%s"}},
@@ -179,7 +174,7 @@ class WorkQueueIntTest {
                             "type": {"id": "https://vocabulary.raid.org/title.type.schema/5"}, "startDate": "2025-03-01"}],
                  "contributor": [{"id": "%s", "position": [{"id": "https://vocabulary.raid.org/contributor.position.schema/308",
                                                              "startDate": "2025-03-01"}]}]}
-                """.formatted(HANDLE, OWNER, accessType, contributorId));
+                """.formatted(HANDLE, OWNER, accessType, ID));
     }
 
     @Nested
@@ -267,122 +262,6 @@ class WorkQueueIntTest {
     }
 
     @Nested
-    @DisplayName("Sign-ins held for the minter")
-    class Holds {
-        private static final String SIGNED_IN = "https://orcid.org/0000-0001-5109-3700";
-
-        private UUID held(final Instant holdExpiresAt) {
-            final var invitation = invite(ID, Instant.now().plus(Duration.ofDays(1)));
-            assertThat(invitationRepository.markUsed(invitation, SIGNED_IN, Instant.now(), holdExpiresAt)).isTrue();
-            authenticate(SIGNED_IN);
-            return invitation;
-        }
-
-        @Test
-        @DisplayName("Held: the typed iD is pushed as MISMATCHED_ID, and an iD replacement finds nothing to do")
-        void heldNotReplaced() {
-            final var invitation = held(Instant.now().plus(Duration.ofDays(14)));
-            workQueue.requestStatus(ID);
-            workQueue.requestIdReplacement(invitation);
-
-            processor.processDue();
-
-            verify(raidServiceClient).updateContributorStatus(ID, ContributorStatus.MISMATCHED_ID);
-            verify(raidServiceClient, never()).findRaidForUpdate(any());
-            assertThat(invitationRepository.findActiveHolds(HANDLE, Instant.now()))
-                    .singleElement().satisfies(hold -> {
-                        assertThat(hold.typedOrcidId()).isEqualTo(ID);
-                        assertThat(hold.signedInOrcidId()).isEqualTo(SIGNED_IN);
-                    });
-            assertThat(count()).isZero();
-        }
-
-        @Test
-        @DisplayName("Lapsed: the hold ends once, and the typed iD drops back to UNAUTHENTICATED")
-        void lapsed() {
-            held(Instant.now().minusSeconds(60));
-
-            processor.processDue();
-            processor.processDue();
-
-            verify(raidServiceClient).updateContributorStatus(ID, ContributorStatus.UNAUTHENTICATED);
-            assertThat(jdbcTemplate.queryForObject(
-                    "SELECT count(*) FROM orcid_updater.invitation WHERE hold_ended_at IS NOT NULL", Integer.class))
-                    .isEqualTo(1);
-            assertThat(invitationRepository.findActiveHolds(HANDLE, Instant.now())).isEmpty();
-        }
-
-        @Test
-        @DisplayName("The minter puts the signed-in iD on the RAiD: the hold ends, the signed-in iD is pushed "
-                + "AUTHENTICATED and the typed one UNAUTHENTICATED")
-        void accepted() throws Exception {
-            held(Instant.now().plus(Duration.ofDays(14)));
-            when(raidServiceClient.findRaid(HANDLE)).thenReturn(Optional.of(raid(EMBARGOED, SIGNED_IN)));
-            when(raidServiceClient.findHandlesByContributor(SIGNED_IN)).thenReturn(List.of(HANDLE));
-            workQueue.requestRaidSync(HANDLE);
-
-            processor.processDue();
-            assertThat(row(Kind.STATUS, ID)).isNotNull();
-            assertThat(row(Kind.STATUS, SIGNED_IN)).isNotNull();
-            processor.processDue();
-
-            verify(raidServiceClient).updateContributorStatus(SIGNED_IN, ContributorStatus.AUTHENTICATED);
-            verify(raidServiceClient).updateContributorStatus(ID, ContributorStatus.UNAUTHENTICATED);
-            assertThat(invitationRepository.findActiveHolds(HANDLE, Instant.now())).isEmpty();
-            // the RAiD sync the AUTHENTICATED status queued finds no hold left: no loop
-            processor.processDue();
-            assertThat(count()).isZero();
-        }
-
-        @Test
-        @DisplayName("A RAiD that still lists only the typed iD leaves the hold in place")
-        void notAccepted() throws Exception {
-            held(Instant.now().plus(Duration.ofDays(14)));
-            when(raidServiceClient.findRaid(HANDLE)).thenReturn(Optional.of(raid(EMBARGOED, ID)));
-            workQueue.requestRaidSync(HANDLE);
-
-            processor.processDue();
-
-            assertThat(invitationRepository.findActiveHolds(HANDLE, Instant.now())).hasSize(1);
-            assertThat(count()).isZero();
-        }
-
-        @Test
-        @DisplayName("A newer invitation to the typed iD replaces the hold, during and after it")
-        void newerInvitation() {
-            held(Instant.now().plus(Duration.ofDays(14)));
-            final var later = Instant.now().plusSeconds(5);
-            final var newer = UUID.randomUUID();
-            invitationRepository.insert(newer, UUID.randomUUID().toString().getBytes(), ID,
-                    new RaidSummary(HANDLE, "Coral reef resilience", "Reef Research Institute", List.of(ID)),
-                    later, later.plus(Duration.ofDays(14)));
-
-            workQueue.requestStatus(ID);
-            processor.processDue();
-            verify(raidServiceClient).updateContributorStatus(ID, ContributorStatus.AWAITING_AUTHENTICATION);
-            assertThat(invitationRepository.findActiveHolds(HANDLE, Instant.now())).isEmpty();
-
-            // the newer invitation lapses unused: the old hold doesn't come back
-            jdbcTemplate.update("UPDATE orcid_updater.invitation SET expires_at = now() - interval '1 minute' WHERE id = ?",
-                    newer);
-            processor.processDue();
-            verify(raidServiceClient).updateContributorStatus(ID, ContributorStatus.UNAUTHENTICATED);
-        }
-
-        @Test
-        @DisplayName("A hold needs a signed-in iD, and an ended hold needs a hold")
-        void constraints() {
-            final var invitation = invite(ID, Instant.now().plus(Duration.ofDays(1)));
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbcTemplate.update(
-                            "UPDATE orcid_updater.invitation SET hold_expires_at = now() WHERE id = ?", invitation))
-                    .hasMessageContaining("invitation_hold_needs_sign_in");
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbcTemplate.update(
-                            "UPDATE orcid_updater.invitation SET hold_ended_at = now() WHERE id = ?", invitation))
-                    .hasMessageContaining("invitation_hold_end_needs_hold");
-        }
-    }
-
-    @Nested
     @DisplayName("Processing")
     class Processing {
         @Test
@@ -436,7 +315,7 @@ class WorkQueueIntTest {
         void idReplaced() throws Exception {
             final var signedIn = "https://orcid.org/0000-0001-5109-3700";
             final var invitation = invite(ID, Instant.now().plus(Duration.ofDays(1)));
-            assertThat(invitationRepository.markUsed(invitation, signedIn, Instant.now(), null)).isTrue();
+            assertThat(invitationRepository.markUsed(invitation, signedIn, Instant.now())).isTrue();
             authenticate(signedIn);
             when(raidServiceClient.findRaidForUpdate(HANDLE))
                     .thenReturn(Optional.of(new RaidServiceClient.VersionedRaid(raid(OPEN), "\"2\"")));
@@ -462,7 +341,7 @@ class WorkQueueIntTest {
         @DisplayName("iD replacement for an invitation used as the typed iD: nothing to replace, finished")
         void nothingToReplace() {
             final var invitation = invite(ID, Instant.now().plus(Duration.ofDays(1)));
-            invitationRepository.markUsed(invitation, ID, Instant.now(), null);
+            invitationRepository.markUsed(invitation, ID, Instant.now());
             workQueue.requestIdReplacement(invitation);
 
             processor.processDue();

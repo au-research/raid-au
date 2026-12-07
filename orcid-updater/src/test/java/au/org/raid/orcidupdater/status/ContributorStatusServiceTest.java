@@ -83,25 +83,6 @@ class ContributorStatusServiceTest {
         }
 
         @Test
-        @DisplayName("Sign-in as another iD held for the minter: MISMATCHED_ID")
-        void held() {
-            when(invitationRepository.hasActiveHold(ID, NOW)).thenReturn(true);
-
-            assertThat(service.statusOf(ID)).isEqualTo(ContributorStatus.MISMATCHED_ID);
-        }
-
-        @Test
-        @DisplayName("Held, then invited again: AWAITING_AUTHENTICATION; held and revoked: MISMATCHED_ID")
-        void heldOrder() {
-            when(invitationRepository.hasActiveHold(ID, NOW)).thenReturn(true);
-            when(researcherRepository.isRevoked(ID)).thenReturn(true);
-            assertThat(service.statusOf(ID)).isEqualTo(ContributorStatus.MISMATCHED_ID);
-
-            pending(ID);
-            assertThat(service.statusOf(ID)).isEqualTo(ContributorStatus.AWAITING_AUTHENTICATION);
-        }
-
-        @Test
         @DisplayName("Revoked, nothing pending: AUTHENTICATION_REVOKED")
         void revoked() {
             when(researcherRepository.isRevoked(ID)).thenReturn(true);
@@ -136,16 +117,6 @@ class ContributorStatusServiceTest {
             when(invitationRepository.findOtherAuthenticatedOrcidId(ID)).thenReturn(Optional.of(OTHER_ID));
 
             assertThat(service.lookup(ID)).isEqualTo(new Status(ID, ContributorStatus.UNAUTHENTICATED, null));
-        }
-
-        @Test
-        @DisplayName("Held for the minter: MISMATCHED_ID with no authenticated iD, even after an older replacement")
-        void held() {
-            when(invitationRepository.hasActiveHold(ID, NOW)).thenReturn(true);
-            when(invitationRepository.findOtherAuthenticatedOrcidId(ID)).thenReturn(Optional.of(OTHER_ID));
-            authenticated(OTHER_ID);
-
-            assertThat(service.lookup(ID)).isEqualTo(new Status(ID, ContributorStatus.MISMATCHED_ID, null));
         }
 
         @Test

@@ -10,6 +10,7 @@ import au.org.raid.orcidupdater.raidapi.RaidApiUnavailableException;
 import au.org.raid.orcidupdater.raidapi.RaidNotFoundException;
 import au.org.raid.orcidupdater.signin.InvalidInvitationLinkException;
 import au.org.raid.orcidupdater.signin.InvalidOAuthStateException;
+import au.org.raid.orcidupdater.signin.OrcidIdMismatchException;
 import au.org.raid.orcidupdater.signin.OrcidSignInFailedException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -110,6 +111,18 @@ public class ProblemExceptionHandler {
     public ProblemDetail signInFailed(final OrcidSignInFailedException e) {
         log.warn(e.getMessage());
         return problem(HttpStatus.BAD_GATEWAY, "ORCID_SIGN_IN_FAILED", "ORCID could not complete the sign-in.");
+    }
+
+    @ExceptionHandler(OrcidIdMismatchException.class)
+    public ProblemDetail orcidIdMismatch(final OrcidIdMismatchException e) {
+        final var problem = problem(HttpStatus.CONFLICT, "ORCID_ID_MISMATCH",
+                "You signed in to ORCID with a different iD from the one you were invited as, and the address "
+                        + "this invitation was sent to isn't a verified, visible email address on that ORCID "
+                        + "record. Nothing was stored, and the invitation link still works.");
+        // the researcher's own iD and the one on the invitation, so the app can say which is which
+        problem.setProperty("orcidId", e.getOrcidId());
+        problem.setProperty("typedOrcidId", e.getTypedOrcidId());
+        return problem;
     }
 
     @ExceptionHandler(ResearcherMismatchException.class)

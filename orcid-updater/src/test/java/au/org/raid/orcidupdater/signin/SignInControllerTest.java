@@ -161,7 +161,7 @@ class SignInControllerTest {
     void complete() throws Exception {
         when(signInService.completeSignIn("s", "c", null)).thenReturn(
                 new SignInResult(Outcome.AUTHENTICATED, OTHER_ID, TYPED_ID, "Coral reef resilience",
-                        "Reef Research Institute", true, true, EXPIRES));
+                        "Reef Research Institute", true, EXPIRES));
 
         mockMvc.perform(post("/authentications").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"state\":\"s\",\"code\":\"c\"}"))
@@ -172,7 +172,6 @@ class SignInControllerTest {
                 .andExpect(jsonPath("$.raidTitle").value("Coral reef resilience"))
                 .andExpect(jsonPath("$.servicePointName").value("Reef Research Institute"))
                 .andExpect(jsonPath("$.remembered").value(true))
-                .andExpect(jsonPath("$.heldForMinter").value(true))
                 .andExpect(jsonPath("$.invitationExpiresAt").value("2026-11-09T01:00:00Z"));
     }
 
@@ -180,7 +179,7 @@ class SignInControllerTest {
     @DisplayName("Complete authentication after declining at ORCID: DECLINED, no iD")
     void declined() throws Exception {
         when(signInService.completeSignIn("s", null, "access_denied")).thenReturn(
-                new SignInResult(Outcome.DECLINED, null, TYPED_ID, "Coral reef resilience", "SP", false, false, EXPIRES));
+                new SignInResult(Outcome.DECLINED, null, TYPED_ID, "Coral reef resilience", "SP", false, EXPIRES));
 
         mockMvc.perform(post("/authentications").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"state\":\"s\",\"error\":\"access_denied\"}"))
@@ -239,5 +238,21 @@ class SignInControllerTest {
                 .andReturn().getResponse().getContentAsString();
 
         assertThat(body).doesNotContain("SocketException").doesNotContain("Connection reset");
+    }
+
+    @Test
+    @DisplayName("Signed in as a different, unconfirmed iD: 409 ORCID_ID_MISMATCH naming both iDs")
+    void orcidIdMismatch() throws Exception {
+        when(signInService.completeSignIn(any(), any(), any()))
+                .thenThrow(new OrcidIdMismatchException(OTHER_ID, TYPED_ID));
+
+        mockMvc.perform(post("/authentications").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"state\":\"s\",\"code\":\"c\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("ORCID_ID_MISMATCH"))
+                .andExpect(jsonPath("$.orcidId").value(OTHER_ID))
+                .andExpect(jsonPath("$.typedOrcidId").value(TYPED_ID))
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("link still works")));
     }
 }

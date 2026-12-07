@@ -63,13 +63,6 @@ no breaking change: AUTHENTICATED, AWAITING_AUTHENTICATION,
 AUTHENTICATION_REVOKED and UNAUTHENTICATED. AUTHENTICATION_FAILED is no
 longer used.
 
-Amended 2026-12-08 (RAID-1107): one value is added, MISMATCHED_ID. A
-researcher who signs in with a different iD from the one the minter typed is
-held until the minter acts, unless the invited email address is a verified
-address on the signed-in ORCID record. While held, the RAiD shows
-MISMATCHED_ID and only a minter who can edit the RAiD can see the signed-in
-iD. Integrators that reject unknown enum values must accept the new one.
-
 ## The updater is the only ORCID writer
 
 After every mint, update and patch, the RAiD API sends the updater the RAiD

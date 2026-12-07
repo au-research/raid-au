@@ -3,7 +3,6 @@ package au.org.raid.orcidupdater;
 import au.org.raid.orcidupdater.crypto.EmailHasher;
 import au.org.raid.orcidupdater.crypto.InvitationLinkToken;
 import au.org.raid.orcidupdater.crypto.LinkCipher;
-import au.org.raid.orcidupdater.raidapi.MinterNotPermittedException;
 import au.org.raid.orcidupdater.raidapi.RaidApiClient;
 import au.org.raid.orcidupdater.raidapi.RaidSummary;
 import org.junit.jupiter.api.BeforeEach;
@@ -111,7 +110,7 @@ class InvitationFlowIntTest {
         jdbcTemplate.update("DELETE FROM orcid_updater.invitation");
         jdbcTemplate.update("DELETE FROM orcid_updater.work_item");
         jdbcTemplate.update("DELETE FROM orcid_updater.researcher");
-        reset(mailSender, raidApiClient);
+        reset(mailSender);
         when(jwtDecoder.decode(anyString())).thenAnswer(call -> Jwt.withTokenValue(call.getArgument(0))
                 .header("alg", "none").subject("minter").issuedAt(Instant.now())
                 .expiresAt(Instant.now().plusSeconds(300)).build());
@@ -247,67 +246,12 @@ class InvitationFlowIntTest {
         verify(mailSender, never()).send(any(SimpleMailMessage.class));
         // recorded as used straight away, with no hold, so the replacement has its iDs
         final var invitation = jdbcTemplate.queryForMap(
-                "SELECT id, authenticated_orcid_id, used_at, hold_expires_at FROM orcid_updater.invitation WHERE orcid_id = ?",
+                "SELECT id, authenticated_orcid_id, used_at FROM orcid_updater.invitation WHERE orcid_id = ?",
                 ORCID_ID);
         assertThat(invitation.get("authenticated_orcid_id")).isEqualTo(authenticatedId);
         assertThat(invitation.get("used_at")).isNotNull();
-        assertThat(invitation.get("hold_expires_at")).isNull();
         assertThat(jdbcTemplate.queryForList("SELECT kind || ':' || item_key FROM orcid_updater.work_item", String.class))
                 .containsExactlyInAnyOrder("ID_REPLACEMENT:" + invitation.get("id"), "STATUS:" + ORCID_ID);
-    }
-
-    @Test
-    @DisplayName("Held sign-ins: a minter who can edit the RAiD sees the signed-in iD")
-    void heldSignIns() {
-        final var signedIn = "https://orcid.org/0000-0001-5109-3700";
-        final var holdExpiresAt = Instant.parse("2099-01-01T00:00:00Z");
-        jdbcTemplate.update("""
-                INSERT INTO orcid_updater.invitation (id, token_hash, orcid_id, raid_handle, created_at, expires_at,
-                                                      used_at, authenticated_orcid_id, hold_expires_at)
-                VALUES (gen_random_uuid(), ?, ?, ?, now(), now() + interval '1 day', now(), ?, ?)""",
-                new byte[]{1}, ORCID_ID, HANDLE, signedIn, java.sql.Timestamp.from(holdExpiresAt));
-
-        final var response = heldSignIns(HANDLE, "minter-token");
-
-        assertThat(response.getStatusCode().value()).isEqualTo(200);
-        assertThat(response.getBody()).singleElement().satisfies(hold -> {
-            assertThat(hold).containsEntry("contributorId", ORCID_ID).containsEntry("signedInId", signedIn)
-                    .containsEntry("expiresAt", "2099-01-01T00:00:00Z").containsKey("signedInAt");
-        });
-        verify(raidApiClient).requireEditable(HANDLE, "minter-token");
-    }
-
-    @Test
-    @DisplayName("Held sign-ins: a minter who can't edit the RAiD gets 403 and no iD")
-    void heldSignInsNotPermitted() {
-        doThrow(new MinterNotPermittedException(HANDLE)).when(raidApiClient).requireEditable(HANDLE, "minter-token");
-
-        final var response = restTemplate.exchange("/held-sign-ins?handle=" + HANDLE, HttpMethod.GET,
-                new HttpEntity<>(bearer("minter-token")), String.class);
-
-        assertThat(response.getStatusCode().value()).isEqualTo(403);
-        assertThat(response.getBody()).doesNotContain("orcid.org");
-    }
-
-    @Test
-    @DisplayName("Held sign-ins: no token gets 401, a malformed handle 400")
-    void heldSignInsRejected() {
-        assertThat(restTemplate.getForEntity("/held-sign-ins?handle=" + HANDLE, String.class).getStatusCode().value())
-                .isEqualTo(401);
-        assertThat(restTemplate.exchange("/held-sign-ins?handle=not-a-handle", HttpMethod.GET,
-                new HttpEntity<>(bearer("minter-token")), String.class).getStatusCode().value()).isEqualTo(400);
-    }
-
-    private static HttpHeaders bearer(final String token) {
-        final var headers = new HttpHeaders();
-        headers.setBearerAuth(token);
-        return headers;
-    }
-
-    @SuppressWarnings({"rawtypes", "unchecked"})
-    private ResponseEntity<List<Map<String, Object>>> heldSignIns(final String handle, final String token) {
-        return (ResponseEntity) restTemplate.exchange("/held-sign-ins?handle=" + handle, HttpMethod.GET,
-                new HttpEntity<>(bearer(token)), List.class);
     }
 
     @Test

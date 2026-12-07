@@ -98,10 +98,8 @@ public class SecurityConfig {
                         .authenticationEntryPoint(problemSecurityHandler)
                         .accessDeniedHandler(problemSecurityHandler))
                 .authorizeHttpRequests(auth -> auth
-                        // which RAiDs a minter may invite for, or see held sign-ins on, is checked
-                        // against the RAiD API
+                        // which RAiDs a minter may invite for is checked against the RAiD API
                         .requestMatchers(POST, "/invitations").authenticated()
-                        .requestMatchers(GET, "/held-sign-ins").authenticated()
                         .requestMatchers("/admin/**").hasRole(ADMIN_ROLE)
                         .anyRequest().denyAll())
                 .build();

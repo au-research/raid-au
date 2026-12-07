@@ -84,7 +84,7 @@ class SignInServiceTest {
     @BeforeEach
     void setUp() {
         service = new SignInService(invitationRepository, oauthStateRepository, researcherRepository, orcidOAuthClient,
-                linkCipher, tokenCipher, invitedEmailCheck, workQueue, TestProperties.complete(),
+                linkCipher, tokenCipher, invitedEmailCheck, workQueue,
                 new TransactionTemplate(transactionManager), Clock.fixed(NOW, ZoneOffset.UTC));
         when(invitationRepository.findByTokenHash(linkToken.lookupHash())).thenReturn(Optional.of(pending));
         when(invitationRepository.findById(pending.id())).thenReturn(Optional.of(pending));
@@ -216,7 +216,7 @@ class SignInServiceTest {
         @BeforeEach
         void setUp() throws Exception {
             attempt(null, NOW.plus(Duration.ofMinutes(10)));
-            when(invitationRepository.markUsed(any(), any(), any(), any())).thenReturn(true);
+            when(invitationRepository.markUsed(any(), any(), any())).thenReturn(true);
             when(orcidOAuthClient.exchange(CODE)).thenReturn(SIGN_IN);
         }
 
@@ -230,7 +230,7 @@ class SignInServiceTest {
             assertThat(result.remembered()).isFalse();
 
             verify(invitationRepository).lockOrcidId(TYPED_ID);
-            verify(invitationRepository).markUsed(pending.id(), TYPED_ID, NOW, null);
+            verify(invitationRepository).markUsed(pending.id(), TYPED_ID, NOW);
             final var access = ArgumentCaptor.forClass(byte[].class);
             final var refresh = ArgumentCaptor.forClass(byte[].class);
             verify(researcherRepository).saveAuthentication(eq(TYPED_ID), access.capture(), refresh.capture(),
@@ -245,7 +245,6 @@ class SignInServiceTest {
             verify(workQueue, never()).requestIdReplacement(any());
             // the typed iD needs no email check
             verifyNoInteractions(invitedEmailCheck);
-            assertThat(result.heldForMinter()).isFalse();
         }
 
         @Test
@@ -268,10 +267,9 @@ class SignInServiceTest {
 
             assertThat(result.orcidId()).isEqualTo(OTHER_ID);
             assertThat(result.typedOrcidId()).isEqualTo(TYPED_ID);
-            assertThat(result.heldForMinter()).isFalse();
             assertThat(result.remembered()).isTrue();
             verify(invitedEmailCheck).check(emailHash, OTHER_ID, "a");
-            verify(invitationRepository).markUsed(pending.id(), OTHER_ID, NOW, null);
+            verify(invitationRepository).markUsed(pending.id(), OTHER_ID, NOW);
             verify(researcherRepository).saveAuthentication(eq(OTHER_ID), any(), any(), any(), any());
             verify(researcherRepository).recordConsent(OTHER_ID, emailHash, NOW);
             // the typed iD is replaced on the RAiD first; the worker then pushes the signed-in iD's
@@ -284,44 +282,34 @@ class SignInServiceTest {
         }
 
         @Test
-        @DisplayName("Different iD, invited email not confirmed: held for the minter, the RAiD keeps the typed iD")
-        void differentIdHeld() throws Exception {
+        @DisplayName("Different iD, invited email not confirmed: refused, nothing stored, link still usable")
+        void differentIdRefused() throws Exception {
             for (final var check : new InvitedEmailCheck.Outcome[]{InvitedEmailCheck.Outcome.NOT_MATCHED,
-                    InvitedEmailCheck.Outcome.NO_VISIBLE_EMAIL, InvitedEmailCheck.Outcome.READ_FAILED,
-                    InvitedEmailCheck.Outcome.NO_INVITED_EMAIL}) {
-                org.mockito.Mockito.reset(workQueue, researcherRepository);
-                when(invitationRepository.markUsed(any(), any(), any(), any())).thenReturn(true);
-                attempt(null, NOW.plus(Duration.ofMinutes(10)));
+                    InvitedEmailCheck.Outcome.NO_VISIBLE_EMAIL, InvitedEmailCheck.Outcome.NO_INVITED_EMAIL}) {
+                attempt(emailHash, NOW.plus(Duration.ofMinutes(10)));
                 signsInAsOther(check);
 
-                final var result = service.completeSignIn(STATE, CODE, null);
-
-                assertThat(result.heldForMinter()).as(check.name()).isTrue();
-                assertThat(result.orcidId()).isEqualTo(OTHER_ID);
-                verify(invitationRepository).markUsed(pending.id(), OTHER_ID, NOW,
-                        NOW.plus(TestProperties.complete().getInvitation().getExpiry()));
-                // the token is kept, so the minter accepting the iD needs no new sign-in
-                verify(researcherRepository).saveAuthentication(eq(OTHER_ID), any(), any(), any(), any());
-                verify(workQueue, never()).requestIdReplacement(any());
-                verify(workQueue, never()).requestRaidSync(any());
-                verify(workQueue, never()).requestStatus(OTHER_ID);
-                // the typed iD now shows the minter a sign-in to accept
-                verify(workQueue).requestStatus(TYPED_ID);
-                org.mockito.Mockito.clearInvocations(invitationRepository);
+                assertThatThrownBy(() -> service.completeSignIn(STATE, CODE, null))
+                        .as(check.name())
+                        .isInstanceOfSatisfying(OrcidIdMismatchException.class, e -> {
+                            assertThat(e.getOrcidId()).isEqualTo(OTHER_ID);
+                            assertThat(e.getTypedOrcidId()).isEqualTo(TYPED_ID);
+                        });
             }
+            verify(invitationRepository, never()).markUsed(any(), any(), any());
+            verifyNoInteractions(researcherRepository, transactionManager, workQueue);
         }
 
         @Test
-        @DisplayName("Held with Remember me ticked: no consent recorded, so the address can't later confirm this iD")
-        void heldRecordsNoConsent() throws Exception {
-            attempt(emailHash, NOW.plus(Duration.ofMinutes(10)));
-            signsInAsOther(InvitedEmailCheck.Outcome.NOT_MATCHED);
+        @DisplayName("Different iD whose email addresses can't be read: ORCID_SIGN_IN_FAILED, nothing stored")
+        void differentIdReadFailed() throws Exception {
+            signsInAsOther(InvitedEmailCheck.Outcome.READ_FAILED);
 
-            final var result = service.completeSignIn(STATE, CODE, null);
-
-            assertThat(result.heldForMinter()).isTrue();
-            assertThat(result.remembered()).isFalse();
-            verify(researcherRepository, never()).recordConsent(any(), any(), any());
+            assertThatThrownBy(() -> service.completeSignIn(STATE, CODE, null))
+                    .isInstanceOf(OrcidSignInFailedException.class)
+                    .hasMessageNotContaining(OrcidMemberClient.bareId(OTHER_ID));
+            verify(invitationRepository, never()).markUsed(any(), any(), any());
+            verifyNoInteractions(researcherRepository, transactionManager, workQueue);
         }
 
         @Test
@@ -344,7 +332,7 @@ class SignInServiceTest {
             assertThat(result.orcidId()).isNull();
             assertThat(result.invitationExpiresAt()).isEqualTo(pending.expiresAt());
             verify(orcidOAuthClient, never()).exchange(any());
-            verify(invitationRepository, never()).markUsed(any(), any(), any(), any());
+            verify(invitationRepository, never()).markUsed(any(), any(), any());
             verifyNoInteractions(researcherRepository, transactionManager, workQueue);
         }
 
@@ -402,7 +390,7 @@ class SignInServiceTest {
         @Test
         @DisplayName("Another callback used the link first: USED, the token is not kept, the transaction rolls back")
         void lostRace() {
-            when(invitationRepository.markUsed(any(), any(), any(), any())).thenReturn(false);
+            when(invitationRepository.markUsed(any(), any(), any())).thenReturn(false);
 
             assertReason(() -> service.completeSignIn(STATE, CODE, null), Reason.USED);
             verify(researcherRepository, never()).saveAuthentication(any(), any(), any(), any(), any());
@@ -416,7 +404,7 @@ class SignInServiceTest {
 
             assertThatThrownBy(() -> service.completeSignIn(STATE, CODE, null)).isInstanceOf(OrcidSignInFailedException.class);
             verifyNoInteractions(researcherRepository);
-            verify(invitationRepository, never()).markUsed(any(), any(), any(), any());
+            verify(invitationRepository, never()).markUsed(any(), any(), any());
         }
 
         @Test
@@ -430,13 +418,14 @@ class SignInServiceTest {
         }
 
         @Test
-        @DisplayName("A held sign-in logs the check outcome, never the iD")
-        void heldLogged(final CapturedOutput output) {
+        @DisplayName("A refused sign-in logs the check outcome, never the iD")
+        void refusedLogged(final CapturedOutput output) {
             signsInAsOther(InvitedEmailCheck.Outcome.NO_VISIBLE_EMAIL);
 
-            service.completeSignIn(STATE, CODE, null);
+            assertThatThrownBy(() -> service.completeSignIn(STATE, CODE, null))
+                    .isInstanceOf(OrcidIdMismatchException.class);
 
-            assertThat(output.getAll()).contains("held for the minter: NO_VISIBLE_EMAIL")
+            assertThat(output.getAll()).contains("signed in as a different iD, refused: NO_VISIBLE_EMAIL")
                     .doesNotContain(OrcidMemberClient.bareId(OTHER_ID));
         }
 

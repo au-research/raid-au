@@ -585,7 +585,7 @@ class DataciteAttributesDtoFactoryTest {
 
     @ParameterizedTest
     @NullSource
-    @ValueSource(strings = {"AUTHENTICATED", "UNAUTHENTICATED", "AWAITING_AUTHENTICATION", "AUTHENTICATION_FAILED", "AUTHENTICATION_REVOKED", "MISMATCHED_ID"})
+    @ValueSource(strings = {"AUTHENTICATED", "UNAUTHENTICATED", "AWAITING_AUTHENTICATION", "AUTHENTICATION_FAILED", "AUTHENTICATION_REVOKED"})
     @DisplayName("An ORCID contributor appears as a creator whatever their status")
     void orcidContributorIsCreatorWhateverStatus(final String status) {
         final var contributor = contributor("https://orcid.org/0000-0000-0000-0001", ContributorSchemaUriEnum.HTTPS_ORCID_ORG_, status);

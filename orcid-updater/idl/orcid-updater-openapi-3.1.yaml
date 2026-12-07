@@ -12,9 +12,8 @@ info:
     database and SMTP server. Nothing depends on AWS.
 
     Callers and credentials:
-    * RAiD app (minter's browser): `registerInvitation` and
-      `listHeldSignIns`, with the minter's access token from the RA's
-      Keycloak realm (`userBearer`).
+    * RAiD app (minter's browser): `registerInvitation`, with the minter's
+      access token from the RA's Keycloak realm (`userBearer`).
     * RAiD API: `notifyRaidChanged` and `getContributorStatus`, with the
       shared API key (`apiKey`).
     * RA administrators: `/admin/*`, with an access token carrying the
@@ -45,9 +44,9 @@ info:
       every contributor whatever their status. The call does not notify the
       updater, and repeating it changes nothing.
 
-    Statuses use the RAiD API's `ContributorStatus` values, which gained
-    MISMATCHED_ID for sign-ins held for the minter (see `listHeldSignIns`).
-    AUTHENTICATION_FAILED is not used.
+    Statuses use the RAiD API's existing `ContributorStatus` values, as
+    recorded in the per-RA ORCID updater ADR. AUTHENTICATION_FAILED is not
+    used.
   contact:
     name: "ARDC RAiD team"
     email: "contact@raid.org"
@@ -132,51 +131,6 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-  /held-sign-ins:
-    get:
-      tags:
-      - "invitation"
-      operationId: "listHeldSignIns"
-      summary: "Sign-ins on a RAiD held for the minter"
-      description: |
-        A held sign-in is one where a researcher signed in from an
-        invitation as a different iD from the typed one, and the invited
-        email address could not be confirmed on their ORCID record. The
-        RAiD keeps the typed iD, with status MISMATCHED_ID, until one of:
-        * a minter puts the signed-in iD on the RAiD with the editor (it
-          then shows AUTHENTICATED, with no new sign-in);
-        * a new invitation is sent to the typed iD;
-        * the hold lapses at `expiresAt` (the invitation expiry period
-          after the sign-in), and the typed iD shows UNAUTHENTICATED.
-
-        Only a caller who can edit the RAiD sees the signed-in iD, checked
-        as for `registerInvitation`. The signed-in iD is never put on the
-        RAiD by the updater, so it stays private until the minter acts.
-      security:
-      - userBearer: []
-      parameters:
-      - name: "handle"
-        in: "query"
-        required: true
-        schema:
-          $ref: "#/components/schemas/Handle"
-      responses:
-        200:
-          description: "The held sign-ins on this RAiD, newest first. Empty when there are none."
-          content:
-            application/json:
-              schema:
-                type: "array"
-                items:
-                  $ref: "#/components/schemas/HeldSignIn"
-        400:
-          $ref: "#/components/responses/BadRequest"
-        401:
-          $ref: "#/components/responses/Unauthorized"
-        403:
-          $ref: "#/components/responses/Forbidden"
-        404:
-          $ref: "#/components/responses/RaidNotFound"
   /raid-changes:
     post:
       tags:
@@ -326,12 +280,10 @@ paths:
         reads the email addresses on that ORCID record with the new token.
         If a verified address is the invited one, the signed-in iD replaces
         the typed one on the RAiD. Otherwise (no match, or no address the
-        researcher shares with trusted parties, or the read fails) the
-        sign-in is held: `heldForMinter` is true, the RAiD keeps the typed
-        iD with status MISMATCHED_ID, no consent is stored, and a minter
-        sees the signed-in iD through `listHeldSignIns`. The app should
-        tell the researcher that the person who invited them will see
-        their iD and decide.
+        researcher shares with trusted parties) the sign-in is refused with
+        409 ORCID_ID_MISMATCH. If the read fails, 502 ORCID_SIGN_IN_FAILED.
+        Either way nothing is stored, the token is dropped and the
+        invitation link still works.
 
         With `error` (for example `access_denied`): stores nothing, the
         status stays AWAITING_AUTHENTICATION and the invitation link still
@@ -363,10 +315,26 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        409:
+          description: |
+            `code` ORCID_ID_MISMATCH: the researcher signed in as a
+            different iD from the typed one, and the invited email address
+            isn't a verified address they share on that ORCID record. The
+            problem carries `orcidId` (the iD signed in as) and
+            `typedOrcidId`. Nothing is stored and the invitation link still
+            works. The app should suggest signing in as the typed iD, or
+            asking the person who added them to correct it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
         410:
           $ref: "#/components/responses/InvitationGone"
         502:
-          description: "ORCID could not exchange the code (`code` ORCID_SIGN_IN_FAILED). Nothing is stored."
+          description: |
+            `code` ORCID_SIGN_IN_FAILED: ORCID could not exchange the code,
+            or the email addresses of a different iD could not be read.
+            Nothing is stored and the invitation link still works.
           content:
             application/problem+json:
               schema:
@@ -596,16 +564,11 @@ components:
         * AUTHENTICATED: the researcher authenticated and the updater holds a valid token.
         * AWAITING_AUTHENTICATION: an invitation is pending.
         * AUTHENTICATION_REVOKED: ORCID rejected the token; the researcher revoked access.
-        * MISMATCHED_ID: the researcher signed in from this iD's invitation
-          as a different iD, and the invited email address could not be
-          confirmed on their ORCID record. Held for the minter; see
-          `listHeldSignIns`. Added to the RAiD API's values for this case.
         * UNAUTHENTICATED: anything else, including no invitation, an expired invitation and data deleted on request.
       enum:
       - "AUTHENTICATED"
       - "AWAITING_AUTHENTICATION"
       - "AUTHENTICATION_REVOKED"
-      - "MISMATCHED_ID"
       - "UNAUTHENTICATED"
     InvitationRequest:
       type: "object"
@@ -699,29 +662,7 @@ components:
           oneOf:
           - $ref: "#/components/schemas/OrcidIdUrl"
           - type: "null"
-          description: "The iD ORCID returned at sign-in, when AUTHENTICATED. Never set for MISMATCHED_ID."
-    HeldSignIn:
-      type: "object"
-      additionalProperties: false
-      required:
-      - "contributorId"
-      - "signedInId"
-      - "signedInAt"
-      - "expiresAt"
-      properties:
-        contributorId:
-          $ref: "#/components/schemas/OrcidIdUrl"
-          description: "The iD the minter typed, which the RAiD still lists."
-        signedInId:
-          $ref: "#/components/schemas/OrcidIdUrl"
-          description: "The iD the researcher signed in as."
-        signedInAt:
-          type: "string"
-          format: "date-time"
-        expiresAt:
-          type: "string"
-          format: "date-time"
-          description: "When the hold lapses if the minter does nothing."
+          description: "The iD ORCID returned at sign-in, when AUTHENTICATED."
     ContributorStatusUpdate:
       type: "object"
       additionalProperties: false
@@ -809,7 +750,6 @@ components:
       - "outcome"
       - "typedOrcidId"
       - "remembered"
-      - "heldForMinter"
       - "invitationExpiresAt"
       properties:
         outcome:
@@ -835,13 +775,7 @@ components:
           - "null"
         remembered:
           type: "boolean"
-          description: "Whether the email fingerprint was stored (\"Remember me\" was ticked and the sign-in was not held)."
-        heldForMinter:
-          type: "boolean"
-          description: |
-            True when `orcidId` differs from `typedOrcidId` and the invited
-            email address could not be confirmed on the ORCID record: the
-            RAiD keeps the typed iD until the minter acts.
+          description: "Whether the email fingerprint was stored (\"Remember me\" was ticked)."
         invitationExpiresAt:
           type: "string"
           format: "date-time"

@@ -38,10 +38,18 @@ public class RaidApiClient {
      * @throws RaidApiUnavailableException  the RAiD API could not be reached or failed
      */
     public RaidSummary findEditableRaid(final String handle, final String minterToken) {
-        requireEditable(handle, minterToken);
         final var parts = handle.split("/", 2);
         final var prefix = parts[0];
         final var suffix = parts[1];
+
+        final var permissions = call(handle, () -> restClient.get()
+                .uri("/raid/{prefix}/{suffix}/permissions", prefix, suffix)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + minterToken)
+                .retrieve()
+                .body(JsonNode.class));
+        if (permissions == null || !permissions.path("write").asBoolean(false)) {
+            throw new MinterNotPermittedException(handle);
+        }
 
         final var raid = call(handle, () -> restClient.get()
                 .uri("/raid/{prefix}/{suffix}", prefix, suffix)
@@ -60,25 +68,6 @@ public class RaidApiClient {
                 .body(JsonNode.class));
 
         return new RaidSummary(handle, primaryTitle(raid), servicePointName(servicePoint), contributorIds(raid));
-    }
-
-    /**
-     * Checks the minter can edit the RAiD, the same check an invitation needs.
-     *
-     * @throws RaidNotFoundException        the RAiD API has no RAiD with this handle
-     * @throws MinterNotPermittedException  the minter can't edit it, or the RAiD API refused the token
-     * @throws RaidApiUnavailableException  the RAiD API could not be reached or failed
-     */
-    public void requireEditable(final String handle, final String minterToken) {
-        final var parts = handle.split("/", 2);
-        final var permissions = call(handle, () -> restClient.get()
-                .uri("/raid/{prefix}/{suffix}/permissions", parts[0], parts[1])
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + minterToken)
-                .retrieve()
-                .body(JsonNode.class));
-        if (permissions == null || !permissions.path("write").asBoolean(false)) {
-            throw new MinterNotPermittedException(handle);
-        }
     }
 
     private <T> T call(final String handle, final Supplier<T> request) {

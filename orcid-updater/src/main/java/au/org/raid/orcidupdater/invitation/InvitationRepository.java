@@ -49,13 +49,12 @@ public class InvitationRepository {
 
     /**
      * The iD the researcher most recently signed in as from an invitation sent to {@code typedOrcidId},
-     * when that was a different iD and the sign-in replaces the typed one. A held sign-in doesn't.
+     * when that was a different iD.
      */
     public Optional<String> findOtherAuthenticatedOrcidId(final String typedOrcidId) {
         return jdbcClient.sql("""
                         SELECT authenticated_orcid_id FROM invitation
                         WHERE orcid_id = :orcidId AND used_at IS NOT NULL AND authenticated_orcid_id <> orcid_id
-                          AND hold_expires_at IS NULL
                         ORDER BY used_at DESC
                         LIMIT 1
                         """)
@@ -66,14 +65,12 @@ public class InvitationRepository {
 
     /**
      * The iDs to swap on this invitation's RAiD: the one the minter typed and the one the
-     * researcher signed in as. Empty when the invitation is gone, unused, used as the typed iD, or
-     * held for the minter.
+     * researcher signed in as. Empty when the invitation is gone, unused, or used as the typed iD.
      */
     public Optional<IdReplacement> findIdReplacement(final UUID id) {
         return jdbcClient.sql("""
                         SELECT orcid_id, authenticated_orcid_id, raid_handle FROM invitation
                         WHERE id = :id AND used_at IS NOT NULL AND authenticated_orcid_id <> orcid_id
-                          AND hold_expires_at IS NULL
                         """)
                 .param("id", id)
                 .query((rs, row) -> new IdReplacement(rs.getString("orcid_id"),
@@ -82,70 +79,6 @@ public class InvitationRepository {
     }
 
     public record IdReplacement(String typedOrcidId, String authenticatedOrcidId, String raidHandle) {
-    }
-
-    /**
-     * Whether the newest invitation sent to this iD was used to sign in as a different iD that is
-     * held for the minter, and the hold hasn't ended. A newer invitation replaces the hold.
-     */
-    public boolean hasActiveHold(final String orcidId, final Instant now) {
-        return jdbcClient.sql("""
-                        SELECT COALESCE(hold_expires_at > :now AND hold_ended_at IS NULL, false) FROM invitation
-                        WHERE orcid_id = :orcidId
-                        ORDER BY created_at DESC
-                        LIMIT 1
-                        """)
-                .param("orcidId", orcidId)
-                .param("now", utc(now))
-                .query(Boolean.class)
-                .optional()
-                .orElse(false);
-    }
-
-    /** Sign-ins on this RAiD held for the minter, newest first. */
-    public List<HeldSignIn> findActiveHolds(final String raidHandle, final Instant now) {
-        return jdbcClient.sql("""
-                        SELECT i.orcid_id, i.authenticated_orcid_id, i.used_at, i.hold_expires_at FROM invitation i
-                        WHERE i.raid_handle = :raidHandle AND i.hold_ended_at IS NULL AND i.hold_expires_at > :now
-                          AND NOT EXISTS (SELECT 1 FROM invitation newer
-                                          WHERE newer.orcid_id = i.orcid_id AND newer.created_at > i.created_at)
-                        ORDER BY i.used_at DESC
-                        """)
-                .param("raidHandle", raidHandle)
-                .param("now", utc(now))
-                .query((rs, row) -> new HeldSignIn(rs.getString("orcid_id"), rs.getString("authenticated_orcid_id"),
-                        rs.getObject("used_at", OffsetDateTime.class).toInstant(),
-                        rs.getObject("hold_expires_at", OffsetDateTime.class).toInstant()))
-                .list();
-    }
-
-    public record HeldSignIn(String typedOrcidId, String signedInOrcidId, Instant signedInAt, Instant holdExpiresAt) {
-    }
-
-    /**
-     * Ends the holds on this RAiD whose signed-in iD the RAiD now lists: the minter accepted it by
-     * editing the identifier. Compared as bare iDs, so a URL prefix difference doesn't hide a match.
-     *
-     * @param bareIdsOnRaid the bare ORCID iDs of the RAiD's contributors
-     * @return the typed and signed-in iD of each hold ended
-     */
-    public List<IdReplacement> endAcceptedHolds(final String raidHandle, final List<String> bareIdsOnRaid,
-                                                final Instant now) {
-        if (bareIdsOnRaid.isEmpty()) {
-            return List.of();
-        }
-        return jdbcClient.sql("""
-                        UPDATE invitation SET hold_ended_at = :now
-                        WHERE raid_handle = :raidHandle AND hold_expires_at IS NOT NULL AND hold_ended_at IS NULL
-                          AND substring(authenticated_orcid_id from '[^/]+$') IN (:ids)
-                        RETURNING orcid_id, authenticated_orcid_id, raid_handle
-                        """)
-                .param("raidHandle", raidHandle)
-                .param("ids", bareIdsOnRaid)
-                .param("now", utc(now))
-                .query((rs, row) -> new IdReplacement(rs.getString("orcid_id"),
-                        rs.getString("authenticated_orcid_id"), rs.getString("raid_handle")))
-                .list();
     }
 
     public void insert(final UUID id, final byte[] tokenHash, final String orcidId, final RaidSummary raid,
@@ -184,20 +117,15 @@ public class InvitationRepository {
     /**
      * Uses up the invitation and records the iD ORCID returned. False if it was already used, so
      * one link can't authenticate twice even if two callbacks race.
-     *
-     * @param holdExpiresAt when a sign-in held for the minter lapses; null when it isn't held
      */
-    public boolean markUsed(final UUID id, final String authenticatedOrcidId, final Instant usedAt,
-                            final Instant holdExpiresAt) {
+    public boolean markUsed(final UUID id, final String authenticatedOrcidId, final Instant usedAt) {
         return jdbcClient.sql("""
-                        UPDATE invitation SET used_at = :usedAt, authenticated_orcid_id = :authenticatedOrcidId,
-                                              hold_expires_at = CAST(:holdExpiresAt AS timestamptz)
+                        UPDATE invitation SET used_at = :usedAt, authenticated_orcid_id = :authenticatedOrcidId
                         WHERE id = :id AND used_at IS NULL
                         """)
                 .param("id", id)
                 .param("authenticatedOrcidId", authenticatedOrcidId)
                 .param("usedAt", utc(usedAt))
-                .param("holdExpiresAt", holdExpiresAt == null ? null : utc(holdExpiresAt))
                 .update() == 1;
     }
 

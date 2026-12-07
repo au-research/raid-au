@@ -128,30 +128,6 @@ public class WorkRepository {
                 .update();
     }
 
-    /**
-     * Ends each hold for the minter that has lapsed since the last call, and queues a status
-     * change for its typed iD, which drops back from MISMATCHED_ID. Each lapse is queued once.
-     */
-    public int requestStatusForLapsedHolds(final Instant now) {
-        return jdbcClient.sql("""
-                        WITH lapsed AS (
-                            UPDATE invitation SET hold_ended_at = :now
-                            WHERE hold_expires_at IS NOT NULL AND hold_ended_at IS NULL AND hold_expires_at <= :now
-                            RETURNING orcid_id)
-                        INSERT INTO work_item (kind, item_key, requested_at, next_attempt_at)
-                        SELECT DISTINCT 'STATUS', orcid_id, :now, :now FROM lapsed
-                        ON CONFLICT (kind, item_key) DO UPDATE
-                            SET requested_at = excluded.requested_at,
-                                next_attempt_at = excluded.next_attempt_at,
-                                generation = work_item.generation + 1,
-                                attempts = 0,
-                                failed_at = NULL,
-                                failure = NULL
-                        """)
-                .param("now", utc(now))
-                .update();
-    }
-
     private void release(final WorkItem item) {
         jdbcClient.sql("UPDATE work_item SET claimed_until = NULL WHERE kind = :kind AND item_key = :key")
                 .param("kind", item.kind().name())
