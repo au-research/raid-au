@@ -1,5 +1,7 @@
 package au.org.raid.orcidupdater.work;
 
+import au.org.raid.orcidupdater.invitation.InvitationRepository;
+import au.org.raid.orcidupdater.invitation.InvitationRepository.IdReplacement;
 import au.org.raid.orcidupdater.orcid.OrcidRaid;
 import au.org.raid.orcidupdater.orcid.OrcidWriter;
 import au.org.raid.orcidupdater.raidapi.RaidApiUnavailableException;
@@ -20,6 +22,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.mockito.ArgumentCaptor;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -56,8 +60,11 @@ class WorkProcessorTest {
     private final ContributorStatusService statusService = mock(ContributorStatusService.class);
     private final OrcidWriter orcidWriter = mock(OrcidWriter.class);
     private final IdReplacementService idReplacementService = mock(IdReplacementService.class);
+    private final InvitationRepository invitationRepository = mock(InvitationRepository.class);
+    private final TransactionTemplate transactionTemplate = new TransactionTemplate(mock(PlatformTransactionManager.class));
     private final WorkProcessor processor = new WorkProcessor(workRepository, workQueue, raidServiceClient,
-            statusService, orcidWriter, idReplacementService, TestProperties.complete(), Clock.fixed(NOW, ZoneOffset.UTC));
+            statusService, orcidWriter, idReplacementService, invitationRepository, transactionTemplate,
+            TestProperties.complete(), Clock.fixed(NOW, ZoneOffset.UTC));
 
     private static WorkItem status(final int attempts) {
         return new WorkItem(Kind.STATUS, ID, 3, attempts);
@@ -81,7 +88,7 @@ class WorkProcessorTest {
     }
 
     @Test
-    @DisplayName("Each poll queues expired invitations, then claims a batch until the claim timeout")
+    @DisplayName("Each poll queues expired invitations and lapsed holds, then claims a batch until the claim timeout")
     void poll() {
         when(workRepository.claimDue(NOW, NOW.plus(Duration.ofMinutes(5)), 20)).thenReturn(List.of(sync()));
         when(raidServiceClient.findRaid(HANDLE)).thenReturn(Optional.empty());
@@ -89,6 +96,7 @@ class WorkProcessorTest {
         assertThat(processor.processDue()).isEqualTo(1);
 
         verify(workRepository).requestStatusForExpiredInvitations(NOW);
+        verify(workRepository).requestStatusForLapsedHolds(NOW);
         verify(workRepository).complete(sync());
     }
 
@@ -135,6 +143,34 @@ class WorkProcessorTest {
     @Nested
     @DisplayName("RAiD sync")
     class Sync {
+        @Test
+        @DisplayName("A held sign-in whose iD the RAiD now lists is ended, and both iDs get their status pushed")
+        void endsAcceptedHolds() throws Exception {
+            final var typed = "https://orcid.org/0000-0001-5109-3700";
+            when(raidServiceClient.findRaid(HANDLE)).thenReturn(Optional.of(raid(EMBARGOED)));
+            when(invitationRepository.endAcceptedHolds(HANDLE, List.of(BARE_ID), NOW))
+                    .thenReturn(List.of(new IdReplacement(typed, ID, HANDLE)));
+
+            processor.process(sync());
+
+            verify(workQueue).requestStatus(typed);
+            verify(workQueue).requestStatus(ID);
+            // ended even when the RAiD isn't written to ORCID yet
+            verifyNoInteractions(orcidWriter);
+            verify(workRepository).complete(sync());
+        }
+
+        @Test
+        @DisplayName("No held sign-in ended: no status queued")
+        void noHoldsEnded() throws Exception {
+            when(raidServiceClient.findRaid(HANDLE)).thenReturn(Optional.of(raid(EMBARGOED)));
+            when(invitationRepository.endAcceptedHolds(any(), any(), any())).thenReturn(List.of());
+
+            processor.process(sync());
+
+            verify(workQueue, never()).requestStatus(any());
+        }
+
         @Test
         @DisplayName("Open RAiD: written to ORCID")
         void open() throws Exception {
@@ -268,7 +304,8 @@ class WorkProcessorTest {
             final var properties = TestProperties.complete();
             properties.getWork().setMaxAttempts(1000);
             final var patient = new WorkProcessor(workRepository, workQueue, raidServiceClient, statusService,
-                    orcidWriter, idReplacementService, properties, Clock.fixed(NOW, ZoneOffset.UTC));
+                    orcidWriter, idReplacementService, invitationRepository, transactionTemplate, properties,
+                    Clock.fixed(NOW, ZoneOffset.UTC));
             when(raidServiceClient.findRaid(HANDLE)).thenThrow(new RaidApiUnavailableException("down"));
 
             patient.process(new WorkItem(Kind.RAID_SYNC, HANDLE, 1, 900));

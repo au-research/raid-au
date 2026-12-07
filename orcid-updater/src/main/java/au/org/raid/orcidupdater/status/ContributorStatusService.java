@@ -8,7 +8,7 @@ import org.springframework.stereotype.Service;
 import java.time.Clock;
 
 /**
- * A researcher's status, worked out from what the updater holds (RAID-1005). The updater is the
+ * A researcher's status, worked out from what the updater holds. The updater is the
  * authority; the RAiD API keeps a display copy that the worker pushes to it.
  */
 @Service
@@ -29,14 +29,18 @@ public class ContributorStatusService {
     /**
      * The status of this iD itself, as pushed to the RAiD API. An authenticated token comes
      * first; then a pending invitation, so someone who revoked access and was invited again is
-     * waiting, not revoked.
+     * waiting, not revoked; then a sign-in as a different iD held for the minter.
      */
     public ContributorStatus statusOf(final String orcidId) {
         if (researcherRepository.findAccessToken(orcidId).isPresent()) {
             return ContributorStatus.AUTHENTICATED;
         }
-        if (invitationRepository.findPendingExpiry(orcidId, clock.instant()).isPresent()) {
+        final var now = clock.instant();
+        if (invitationRepository.findPendingExpiry(orcidId, now).isPresent()) {
             return ContributorStatus.AWAITING_AUTHENTICATION;
+        }
+        if (invitationRepository.hasActiveHold(orcidId, now)) {
+            return ContributorStatus.MISMATCHED_ID;
         }
         if (researcherRepository.isRevoked(orcidId)) {
             return ContributorStatus.AUTHENTICATION_REVOKED;
@@ -47,12 +51,16 @@ public class ContributorStatusService {
     /**
      * For GET /contributors/status. Unlike {@link #statusOf}, an iD whose invitation was used to
      * sign in as a different, still authenticated iD reports AUTHENTICATED with that iD, so the
-     * RAiD API can replace the typed one (RAID-976).
+     * RAiD API can replace the typed one. A sign-in held for the minter is not reported this way.
      */
     public Status lookup(final String orcidId) {
         final var own = statusOf(orcidId);
         if (own == ContributorStatus.AUTHENTICATED) {
             return new Status(orcidId, own, orcidId);
+        }
+        if (own == ContributorStatus.MISMATCHED_ID) {
+            // the signed-in iD is for the minter to see, not the RAiD API
+            return new Status(orcidId, own, null);
         }
         return invitationRepository.findOtherAuthenticatedOrcidId(orcidId)
                 .filter(other -> researcherRepository.findAccessToken(other).isPresent())

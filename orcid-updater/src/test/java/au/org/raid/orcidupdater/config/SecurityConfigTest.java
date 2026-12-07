@@ -1,6 +1,7 @@
 package au.org.raid.orcidupdater.config;
 
 import au.org.raid.orcidupdater.deletion.ResearcherDeletionService;
+import au.org.raid.orcidupdater.hold.HeldSignInService;
 import au.org.raid.orcidupdater.invitation.InvitationService;
 import au.org.raid.orcidupdater.putcode.PutCodeImportService;
 import au.org.raid.orcidupdater.security.ProblemSecurityHandler;
@@ -106,6 +107,9 @@ class SecurityConfigTest {
 
     @MockitoBean
     private PutCodeImportService putCodeImportService;
+
+    @MockitoBean
+    private HeldSignInService heldSignInService;
 
     private static ResultMatcher unauthorizedProblem() {
         return result -> {
@@ -307,6 +311,22 @@ class SecurityConfigTest {
         @DisplayName("Register invitation with any valid token: passes security (400: no body)")
         void invitationWithToken() throws Exception {
             mockMvc.perform(post("/invitations").with(jwt())).andExpect(status().isBadRequest());
+        }
+
+        @Test
+        @DisplayName("Held sign-ins without a token, or with the API key: 401 problem")
+        void heldSignInsWithoutToken() throws Exception {
+            mockMvc.perform(get("/held-sign-ins").param("handle", "10.82841/86bf1b6c")).andExpect(unauthorizedProblem());
+            mockMvc.perform(get("/held-sign-ins").param("handle", "10.82841/86bf1b6c")
+                    .header(API_KEY_HEADER, "test-api-key")).andExpect(unauthorizedProblem());
+        }
+
+        @Test
+        @DisplayName("Held sign-ins with any valid token: passes security; the RAiD API decides what the minter sees")
+        void heldSignInsWithToken() throws Exception {
+            mockMvc.perform(get("/held-sign-ins").param("handle", "10.82841/86bf1b6c").with(jwt()))
+                    .andExpect(status().isOk());
+            mockMvc.perform(post("/held-sign-ins").with(jwt())).andExpect(forbiddenProblem());
         }
 
         @Test

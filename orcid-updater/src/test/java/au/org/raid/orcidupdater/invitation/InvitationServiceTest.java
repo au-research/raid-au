@@ -43,7 +43,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-/** RAID-975 invitation scenarios, with the RAiD API, database and mail server stubbed. */
+/** Invitation scenarios, with the RAiD API, database and mail server stubbed. */
 @ExtendWith(OutputCaptureExtension.class)
 @DisplayName("InvitationService")
 class InvitationServiceTest {
@@ -122,8 +122,25 @@ class InvitationServiceTest {
     }
 
     @Test
-    @DisplayName("Consented match: returns the authenticated iD, sends no email, records nothing")
+    @DisplayName("Consented match as the typed iD: AUTHENTICATED, no email, records nothing")
     void consentedMatch() {
+        when(researcherRepository.findOrcidIdByConsentedEmailHash(emailHasher.hash(NORMALISED_EMAIL)))
+                .thenReturn(Optional.of(TYPED_ID));
+
+        final var response = register(TYPED_ID);
+
+        assertThat(response).isEqualTo(new InvitationResponse(TYPED_ID, ContributorStatus.AUTHENTICATED, false, null));
+        verifyNoInteractions(emailSender);
+        // already authenticated, so the RAiD is written without waiting for a sign-in
+        verify(workQueue).requestRaidSync(HANDLE);
+        verify(workQueue, never()).requestIdReplacement(any());
+        verify(invitationRepository, never()).insert(any(), any(), any(), any(), any(), any());
+        verify(invitationRepository, never()).insertUsed(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Consented match under a different iD: the typed iD is queued for replacement, no email")
+    void consentedMatchDifferentId() {
         when(researcherRepository.findOrcidIdByConsentedEmailHash(emailHasher.hash(NORMALISED_EMAIL)))
                 .thenReturn(Optional.of(OTHER_ID));
 
@@ -131,8 +148,15 @@ class InvitationServiceTest {
 
         assertThat(response).isEqualTo(new InvitationResponse(OTHER_ID, ContributorStatus.AUTHENTICATED, false, null));
         verifyNoInteractions(emailSender);
-        // already authenticated, so the RAiD is written without waiting for a sign-in
-        verify(workQueue).requestRaidSync(HANDLE);
+        final var id = org.mockito.ArgumentCaptor.forClass(java.util.UUID.class);
+        final var tokenHash = org.mockito.ArgumentCaptor.forClass(byte[].class);
+        verify(invitationRepository).insertUsed(id.capture(), tokenHash.capture(), eq(TYPED_ID), eq(OTHER_ID),
+                eq(RAID), eq(NOW));
+        assertThat(tokenHash.getValue()).hasSize(32);
+        // the replacement then pushes the remembered iD's status and syncs the RAiD
+        verify(workQueue).requestIdReplacement(id.getValue());
+        verify(workQueue).requestStatus(TYPED_ID);
+        verify(workQueue, never()).requestRaidSync(any());
         verify(invitationRepository, never()).insert(any(), any(), any(), any(), any(), any());
     }
 

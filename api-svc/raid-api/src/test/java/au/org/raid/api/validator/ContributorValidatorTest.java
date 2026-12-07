@@ -354,6 +354,29 @@ class ContributorValidatorTest {
     }
 
     @Test
+    @DisplayName("Patch: a status the ORCID updater sets, including MISMATCHED_ID, passes; an unknown one names them all")
+    void statusValues() {
+        when(orcidValidator.validate(any(Contributor.class), anyInt())).thenReturn(Collections.emptyList());
+        final var mismatched = new Contributor()
+                .schemaUri(ContributorSchemaUriEnum.HTTPS_ORCID_ORG_)
+                .id(VALID_ORCID)
+                .status("MISMATCHED_ID")
+                .leader(true)
+                .contact(true);
+
+        assertThat(validationService.validateForPatch(List.of(mismatched)).failures().stream()
+                .filter(failure -> failure.getFieldId().equals("contributor[0].status")).toList(), is(List.of()));
+
+        final var unknown = validationService.validateForPatch(List.of(mismatched.status("SOMETHING_ELSE"))).failures().stream()
+                .filter(failure -> failure.getFieldId().equals("contributor[0].status")).toList();
+        assertThat(unknown, is(List.of(new ValidationFailure()
+                .fieldId("contributor[0].status")
+                .errorType("invalidValue")
+                .message("Contributor status should be one of AUTHENTICATED, UNAUTHENTICATED, AWAITING_AUTHENTICATION, "
+                        + "AUTHENTICATION_FAILED, AUTHENTICATION_REVOKED, MISMATCHED_ID"))));
+    }
+
+    @Test
     @DisplayName("Patch validation fails with duplicate contributors, as create and update do")
     void duplicateContributorsOnPatch() {
         final var contributor1 = new Contributor()

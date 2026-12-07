@@ -75,7 +75,7 @@ public class SecurityConfig {
                 .cors(cors -> cors.configurationSource(appCorsConfiguration()))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(GET, "/invitations/*").permitAll()
-                        // the public half of the updater's signing key, read by Keycloak (RAID-1011)
+                        // the public half of the updater's signing key, read by Keycloak
                         .requestMatchers(GET, JwksController.PATH).permitAll()
                         .requestMatchers(POST, "/invitations/*/authentications").permitAll()
                         .requestMatchers(POST, "/authentications").permitAll()
@@ -98,8 +98,10 @@ public class SecurityConfig {
                         .authenticationEntryPoint(problemSecurityHandler)
                         .accessDeniedHandler(problemSecurityHandler))
                 .authorizeHttpRequests(auth -> auth
-                        // which RAiDs a minter may invite for is checked against the RAiD API (RAID-1002)
+                        // which RAiDs a minter may invite for, or see held sign-ins on, is checked
+                        // against the RAiD API
                         .requestMatchers(POST, "/invitations").authenticated()
+                        .requestMatchers(GET, "/held-sign-ins").authenticated()
                         .requestMatchers("/admin/**").hasRole(ADMIN_ROLE)
                         .anyRequest().denyAll())
                 .build();

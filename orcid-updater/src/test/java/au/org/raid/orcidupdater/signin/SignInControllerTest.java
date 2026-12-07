@@ -161,7 +161,7 @@ class SignInControllerTest {
     void complete() throws Exception {
         when(signInService.completeSignIn("s", "c", null)).thenReturn(
                 new SignInResult(Outcome.AUTHENTICATED, OTHER_ID, TYPED_ID, "Coral reef resilience",
-                        "Reef Research Institute", true, EXPIRES));
+                        "Reef Research Institute", true, true, EXPIRES));
 
         mockMvc.perform(post("/authentications").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"state\":\"s\",\"code\":\"c\"}"))
@@ -172,6 +172,7 @@ class SignInControllerTest {
                 .andExpect(jsonPath("$.raidTitle").value("Coral reef resilience"))
                 .andExpect(jsonPath("$.servicePointName").value("Reef Research Institute"))
                 .andExpect(jsonPath("$.remembered").value(true))
+                .andExpect(jsonPath("$.heldForMinter").value(true))
                 .andExpect(jsonPath("$.invitationExpiresAt").value("2026-11-09T01:00:00Z"));
     }
 
@@ -179,7 +180,7 @@ class SignInControllerTest {
     @DisplayName("Complete authentication after declining at ORCID: DECLINED, no iD")
     void declined() throws Exception {
         when(signInService.completeSignIn("s", null, "access_denied")).thenReturn(
-                new SignInResult(Outcome.DECLINED, null, TYPED_ID, "Coral reef resilience", "SP", false, EXPIRES));
+                new SignInResult(Outcome.DECLINED, null, TYPED_ID, "Coral reef resilience", "SP", false, false, EXPIRES));
 
         mockMvc.perform(post("/authentications").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"state\":\"s\",\"error\":\"access_denied\"}"))

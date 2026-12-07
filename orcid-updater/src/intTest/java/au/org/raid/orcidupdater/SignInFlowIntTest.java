@@ -6,6 +6,7 @@ import au.org.raid.orcidupdater.crypto.LinkCipher;
 import au.org.raid.orcidupdater.crypto.TokenCipher;
 import au.org.raid.orcidupdater.invitation.InvitationRepository;
 import au.org.raid.orcidupdater.raidapi.RaidSummary;
+import au.org.raid.orcidupdater.signin.OrcidEmailReader;
 import au.org.raid.orcidupdater.signin.OrcidOAuthClient;
 import au.org.raid.orcidupdater.signin.OrcidOAuthClient.OrcidSignIn;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -31,23 +32,28 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * RAID-1003 researcher endpoints and ORCID sign-in against a real PostgreSQL. Only ORCID's token
- * exchange is stubbed; the endpoints, OAuth state, transactions and encryption are real.
+ * The researcher endpoints and ORCID sign-in against a real PostgreSQL. Only ORCID's token
+ * exchange and email read are stubbed; the endpoints, OAuth state, transactions and encryption
+ * are real.
  */
 @Testcontainers
 @SpringBootTest
@@ -107,6 +113,8 @@ class SignInFlowIntTest {
     private OrcidOAuthClient orcidOAuthClient;
     @MockitoBean
     private JwtDecoder jwtDecoder;
+    @MockitoBean
+    private OrcidEmailReader emailReader;
 
     private String link;
 
@@ -120,7 +128,7 @@ class SignInFlowIntTest {
         signsInAs(TYPED_ID);
     }
 
-    /** Registers an invitation the way RAID-1002 does and returns the link token. */
+    /** Registers an invitation the way POST /invitations does and returns the link token. */
     private String invite(final String orcidId, final String email) {
         final var token = InvitationLinkToken.issue(emailHasher.hash(email), linkCipher);
         final var now = Instant.now();
@@ -223,13 +231,20 @@ class SignInFlowIntTest {
     }
 
     @Test
-    @DisplayName("ORCID returns a different iD: that iD is authenticated and recorded on the invitation")
+    @DisplayName("ORCID returns a different iD with the invited email verified on it: the typed iD is replaced")
     void differentId() throws Exception {
         signsInAs(OTHER_ID);
+        // any case and spacing: compared as fingerprints of the normalised address
+        when(emailReader.verifiedEmails(OTHER_ID, "access-token-" + OTHER_ID))
+                .thenReturn(List.of("other@example.org", " Researcher@Example.EDU "));
 
         final var result = callback(startSignIn(link, true), "code-1", 200);
         assertThat(JsonPath.<String>read(result, "$.orcidId")).isEqualTo(OTHER_ID);
         assertThat(JsonPath.<String>read(result, "$.typedOrcidId")).isEqualTo(TYPED_ID);
+        assertThat(JsonPath.<Boolean>read(result, "$.heldForMinter")).isFalse();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT hold_expires_at IS NULL FROM orcid_updater.invitation WHERE orcid_id = ?", Boolean.class, TYPED_ID))
+                .isTrue();
 
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT authenticated_orcid_id FROM orcid_updater.invitation WHERE orcid_id = ?", String.class, TYPED_ID))
@@ -247,6 +262,64 @@ class SignInFlowIntTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("AUTHENTICATED"))
                 .andExpect(jsonPath("$.authenticatedId").value(OTHER_ID));
+    }
+
+    @Test
+    @DisplayName("ORCID returns a different iD without the invited email: held, the typed iD shows MISMATCHED_ID")
+    void differentIdHeld() throws Exception {
+        signsInAs(OTHER_ID);
+        when(emailReader.verifiedEmails(any(), any())).thenReturn(List.of("someone-else@example.org"));
+
+        final var result = callback(startSignIn(link, true), "code-1", 200);
+
+        assertThat(JsonPath.<Boolean>read(result, "$.heldForMinter")).isTrue();
+        assertThat(JsonPath.<Boolean>read(result, "$.remembered")).isFalse();
+        final var hold = jdbcTemplate.queryForMap(
+                "SELECT authenticated_orcid_id, used_at, hold_expires_at, hold_ended_at FROM orcid_updater.invitation"
+                        + " WHERE orcid_id = ?", TYPED_ID);
+        assertThat(hold.get("authenticated_orcid_id")).isEqualTo(OTHER_ID);
+        assertThat(((java.sql.Timestamp) hold.get("hold_expires_at")).toInstant())
+                .isCloseTo(Instant.now().plus(Duration.ofDays(14)), within(1, ChronoUnit.MINUTES));
+        assertThat(hold.get("hold_ended_at")).isNull();
+        // the token is kept, so the minter accepting the iD needs no new sign-in; no consent is
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT access_token IS NOT NULL AND email_hash IS NULL FROM orcid_updater.researcher WHERE orcid_id = ?",
+                Boolean.class, OTHER_ID)).isTrue();
+        // nothing replaced: only the typed iD's status is pushed, now MISMATCHED_ID
+        assertThat(queued()).containsExactly("STATUS:" + TYPED_ID);
+
+        // the RAiD API is not told to replace the typed iD
+        mockMvc.perform(get("/contributors/status").param("id", TYPED_ID).header("X-Api-Key", "int-test-api-key"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("MISMATCHED_ID"))
+                .andExpect(jsonPath("$.authenticatedId").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("The email read fails: held, never replaced")
+    void emailReadFails() throws Exception {
+        signsInAs(OTHER_ID);
+        when(emailReader.verifiedEmails(any(), any())).thenThrow(new OrcidEmailReader.EmailReadException("ORCID email read returned 503"));
+
+        final var result = callback(startSignIn(link, false), "code-1", 200);
+
+        assertThat(JsonPath.<Boolean>read(result, "$.heldForMinter")).isTrue();
+        assertThat(queued()).containsExactly("STATUS:" + TYPED_ID);
+    }
+
+    @Test
+    @DisplayName("The invited fingerprint is removed with the sign-in state, whatever the outcome")
+    void invitedFingerprintNotKept() throws Exception {
+        signsInAs(OTHER_ID);
+        when(emailReader.verifiedEmails(any(), any())).thenReturn(List.of());
+        final var state = startSignIn(link, false);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT invited_email_hash IS NOT NULL AND email_hash IS NULL FROM orcid_updater.oauth_state", Boolean.class))
+                .isTrue();
+
+        callback(state, "code-1", 200);
+
+        assertThat(count("oauth_state")).isZero();
     }
 
     @Test

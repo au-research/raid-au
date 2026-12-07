@@ -1155,6 +1155,7 @@ components:
             - AWAITING_AUTHENTICATION
             - AUTHENTICATION_FAILED
             - AUTHENTICATION_REVOKED
+            - MISMATCHED_ID
     SurrogateKey:
       type: integer
       format: int64

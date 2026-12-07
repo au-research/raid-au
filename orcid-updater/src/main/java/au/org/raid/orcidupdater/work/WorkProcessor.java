@@ -1,6 +1,8 @@
 package au.org.raid.orcidupdater.work;
 
 import au.org.raid.orcidupdater.config.OrcidUpdaterProperties;
+import au.org.raid.orcidupdater.invitation.InvitationRepository;
+import au.org.raid.orcidupdater.orcid.OrcidMemberClient;
 import au.org.raid.orcidupdater.orcid.OrcidRaid;
 import au.org.raid.orcidupdater.orcid.OrcidWriter;
 import au.org.raid.orcidupdater.raidapi.RaidApiUnavailableException;
@@ -13,9 +15,11 @@ import com.fasterxml.jackson.databind.JsonNode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -23,10 +27,10 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
- * Works through the queue (RAID-1005): pushes statuses to the RAiD API and brings RAiDs' ORCID
- * entries in step. When the RAiD API or Keycloak can't be reached, the item is tried again later,
- * waiting longer each time. A failed ORCID write is not retried here: the writer records it on the
- * entry, and the next change to the RAiD tries again (Decision Q6 on RAID-975).
+ * Works through the queue: pushes statuses to the RAiD API and brings RAiDs' ORCID entries in
+ * step. When the RAiD API or Keycloak can't be reached, the item is tried again later, waiting
+ * longer each time. A failed ORCID write is not retried here: the writer records it on the entry,
+ * and the next change to the RAiD tries again.
  */
 @Slf4j
 @Component
@@ -42,6 +46,8 @@ public class WorkProcessor {
     private final ContributorStatusService statusService;
     private final OrcidWriter orcidWriter;
     private final IdReplacementService idReplacementService;
+    private final InvitationRepository invitationRepository;
+    private final TransactionTemplate transactionTemplate;
     private final OrcidUpdaterProperties properties;
     private final Clock clock;
 
@@ -52,6 +58,10 @@ public class WorkProcessor {
         final var expired = workRepository.requestStatusForExpiredInvitations(now);
         if (expired > 0) {
             log.info("{} expired invitation(s) queued as status changes", expired);
+        }
+        final var lapsed = workRepository.requestStatusForLapsedHolds(now);
+        if (lapsed > 0) {
+            log.info("{} lapsed hold(s) for the minter queued as status changes", lapsed);
         }
         final var items = workRepository.claimDue(now, now.plus(work.getClaimTimeout()), work.getBatchSize());
         items.forEach(this::process);
@@ -96,6 +106,7 @@ public class WorkProcessor {
             log.warn("RAiD {} not found in the RAiD API; nothing written to ORCID", handle);
             return;
         }
+        endAcceptedHolds(handle, raid.get());
         if (!isOpen(raid.get())) {
             // written when the embargo ends: the RAiD API's access handler saves the RAiD as open,
             // and that save notifies the updater again
@@ -104,6 +115,32 @@ public class WorkProcessor {
         }
         final var outcomes = orcidWriter.sync(OrcidRaid.fromApi(handle, raid.get()));
         log.info("RAiD {} synced to ORCID: {}", handle, outcomeCounts(outcomes));
+    }
+
+    /**
+     * A minter accepts a held sign-in by putting the signed-in iD on the RAiD. Its hold then ends,
+     * and both iDs get their status pushed: the signed-in one is AUTHENTICATED on this RAiD now,
+     * and the typed one no longer shows MISMATCHED_ID.
+     */
+    private void endAcceptedHolds(final String handle, final JsonNode raid) {
+        final var ids = new ArrayList<String>();
+        raid.path("contributor").forEach(contributor -> {
+            final var id = contributor.path("id").asText(null);
+            if (id != null && !id.isBlank()) {
+                ids.add(OrcidMemberClient.bareId(id));
+            }
+        });
+        final var ended = transactionTemplate.execute(status -> {
+            final var accepted = invitationRepository.endAcceptedHolds(handle, ids, clock.instant());
+            accepted.forEach(hold -> {
+                workQueue.requestStatus(hold.typedOrcidId());
+                workQueue.requestStatus(hold.authenticatedOrcidId());
+            });
+            return accepted.size();
+        });
+        if (ended != null && ended > 0) {
+            log.info("RAiD {} now lists the signed-in iD of {} held sign-in(s); holds ended", handle, ended);
+        }
     }
 
     /**

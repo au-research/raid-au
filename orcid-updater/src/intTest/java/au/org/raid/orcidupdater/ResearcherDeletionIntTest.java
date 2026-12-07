@@ -47,7 +47,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * RAID-1006 end to end against a real PostgreSQL: the admin endpoint, the lock, the rollback when
+ * Researcher data deletion end to end against a real PostgreSQL: the admin endpoint, the lock, the rollback when
  * ORCID fails, and every table that holds something about the researcher. ORCID is stubbed.
  */
 @Testcontainers
@@ -136,10 +136,11 @@ class ResearcherDeletionIntTest {
         final var now = Instant.now();
         final var used = UUID.randomUUID();
         invitationRepository.insert(used, randomBytes(), typedId, raid(HANDLE), now, now.plus(Duration.ofDays(14)));
-        invitationRepository.markUsed(used, orcidId, now);
+        invitationRepository.markUsed(used, orcidId, now, null);
         final var pending = UUID.randomUUID();
         invitationRepository.insert(pending, randomBytes(), orcidId, raid(OTHER_HANDLE), now, now.plus(Duration.ofDays(14)));
-        oauthStateRepository.insert(randomBytes(), pending, emailHasher.hash(email(orcidId)), now, now.plusSeconds(600));
+        oauthStateRepository.insert(randomBytes(), pending, emailHasher.hash(email(orcidId)),
+                emailHasher.hash(email(orcidId)), now, now.plusSeconds(600));
 
         researcherRepository.saveAuthentication(orcidId, tokenCipher.encrypt("access-" + orcidId, orcidId),
                 tokenCipher.encrypt("refresh-" + orcidId, orcidId), "/read-limited /activities/update", now);

@@ -1,5 +1,6 @@
 package au.org.raid.orcidupdater.signin;
 
+import au.org.raid.orcidupdater.config.OrcidUpdaterProperties;
 import au.org.raid.orcidupdater.crypto.InvitationLinkToken;
 import au.org.raid.orcidupdater.crypto.LinkCipher;
 import au.org.raid.orcidupdater.crypto.TokenCipher;
@@ -25,9 +26,9 @@ import java.util.Base64;
 import java.util.regex.Pattern;
 
 /**
- * The researcher's side of RAID-975: opening the invitation link, choosing "Remember me",
- * signing in to ORCID and coming back. Invitation tokens, OAuth state, codes and ORCID tokens
- * are never logged.
+ * The researcher's side of an invitation: opening the link, choosing "Remember me", signing in
+ * to ORCID and coming back. Invitation tokens, OAuth state, codes, ORCID tokens and email
+ * addresses are never logged.
  */
 @Slf4j
 @Service
@@ -45,7 +46,9 @@ public class SignInService {
     private final OrcidOAuthClient orcidOAuthClient;
     private final LinkCipher linkCipher;
     private final TokenCipher tokenCipher;
+    private final InvitedEmailCheck invitedEmailCheck;
     private final WorkQueue workQueue;
+    private final OrcidUpdaterProperties properties;
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
 
@@ -55,9 +58,9 @@ public class SignInService {
     }
 
     /**
-     * Records the sign-in attempt and returns ORCID's authorisation URL. With "Remember me", the
-     * email fingerprint is opened from the link and held with the attempt until ORCID confirms
-     * who the researcher is.
+     * Records the sign-in attempt and returns ORCID's authorisation URL. The invited email
+     * fingerprint is opened from the link and held with the attempt, so the callback can check
+     * it against the researcher's ORCID record; with "Remember me" it is also kept as consent.
      *
      * @throws InvalidInvitationLinkException the link is malformed, unknown, used or expired
      */
@@ -65,18 +68,21 @@ public class SignInService {
         final var token = parse(linkToken);
         final var invitation = pending(token);
 
-        byte[] emailHash = null;
-        if (rememberMe) {
+        final var invitedEmailHash = linkCipher.decrypt(token.sealedEmailHash(), token.random());
+        if (rememberMe && invitedEmailHash.isEmpty()) {
             // a link whose fingerprint doesn't open was altered, so it is treated as unknown
-            emailHash = linkCipher.decrypt(token.sealedEmailHash(), token.random())
-                    .orElseThrow(() -> new InvalidInvitationLinkException(Reason.UNKNOWN));
+            throw new InvalidInvitationLinkException(Reason.UNKNOWN);
         }
+        // without Remember me an unopened fingerprint just means the sign-in can't be confirmed
+        // by email, so a different iD is held for the minter
+        final var emailHash = rememberMe ? invitedEmailHash.get() : null;
 
         final var state = new byte[STATE_BYTES];
         SECURE_RANDOM.nextBytes(state);
         final var stateValue = Base64.getUrlEncoder().withoutPadding().encodeToString(state);
         final var now = clock.instant();
-        oauthStateRepository.insert(sha256(stateValue), invitation.id(), emailHash, now, now.plus(SIGN_IN_TIMEOUT));
+        oauthStateRepository.insert(sha256(stateValue), invitation.id(), invitedEmailHash.orElse(null), emailHash,
+                now, now.plus(SIGN_IN_TIMEOUT));
 
         log.info("Invitation {} sent to ORCID sign-in, remember me {}", invitation.id(), rememberMe);
         return orcidOAuthClient.authorisationUri(stateValue);
@@ -121,11 +127,21 @@ public class SignInService {
 
         final var signIn = orcidOAuthClient.exchange(code);
         final var orcidId = signIn.orcidId();
-        final var remembered = attempt.emailHash() != null;
+        final var asTyped = orcidId.equals(invitation.orcidId());
+        // outside the transaction: a remote call. A sign-in started before the invited fingerprint
+        // was recorded has it only with Remember me.
+        final var emailCheck = asTyped ? null : invitedEmailCheck.check(
+                attempt.invitedEmailHash() != null ? attempt.invitedEmailHash() : attempt.emailHash(),
+                orcidId, signIn.accessToken());
+        final var held = emailCheck != null && !emailCheck.confirmed();
+        // consent links the invited address to this iD, and a later invitation to that address then
+        // counts as confirmed, so it is never recorded for a sign-in the minter still has to accept
+        final var remembered = attempt.emailHash() != null && !held;
+        final var holdExpiresAt = held ? now.plus(properties.getInvitation().getExpiry()) : null;
 
         transactionTemplate.executeWithoutResult(status -> {
             invitationRepository.lockOrcidId(orcidId);
-            if (!invitationRepository.markUsed(invitation.id(), orcidId, now)) {
+            if (!invitationRepository.markUsed(invitation.id(), orcidId, now, holdExpiresAt)) {
                 // another callback for the same link got here first; this token is not kept
                 throw new InvalidInvitationLinkException(Reason.USED);
             }
@@ -135,10 +151,13 @@ public class SignInService {
             if (remembered) {
                 researcherRepository.recordConsent(orcidId, attempt.emailHash(), now);
             }
-            if (orcidId.equals(invitation.orcidId())) {
+            if (asTyped) {
                 // the worker pushes AUTHENTICATED to the RAiD API and writes this person's RAiDs to ORCID
                 workQueue.requestStatus(orcidId);
                 workQueue.requestRaidSync(invitation.raidHandle());
+            } else if (held) {
+                // the RAiD keeps the typed iD, which now shows the minter a sign-in to accept
+                workQueue.requestStatus(invitation.orcidId());
             } else {
                 // the RAiD names the typed iD, so the worker first replaces it with this one; it then
                 // pushes this iD's status and syncs the RAiD itself
@@ -148,9 +167,14 @@ public class SignInService {
             }
         });
 
-        log.info("Invitation {}: authenticated, iD as typed {}, remember me {}",
-                invitation.id(), orcidId.equals(invitation.orcidId()), remembered);
-        return SignInResult.authenticated(invitation, orcidId, remembered);
+        if (held) {
+            log.info("Invitation {}: authenticated as a different iD, held for the minter: {}",
+                    invitation.id(), emailCheck);
+        } else {
+            log.info("Invitation {}: authenticated, iD as typed {}, email check {}, remember me {}",
+                    invitation.id(), asTyped, asTyped ? "not needed" : emailCheck, remembered);
+        }
+        return SignInResult.authenticated(invitation, orcidId, remembered, held);
     }
 
     private static InvitationLinkToken parse(final String linkToken) {
@@ -182,18 +206,22 @@ public class SignInService {
     /**
      * Contract schema AuthenticationResult: what the app shows after ORCID sends the researcher
      * back. {@code orcidId} is the iD the researcher signed in with and is null when declined;
-     * it can differ from {@code typedOrcidId}, the iD the minter entered.
+     * it can differ from {@code typedOrcidId}, the iD the minter entered. {@code heldForMinter}
+     * is true when it differs and the invited email address could not be confirmed on the
+     * researcher's ORCID record, so the RAiD keeps the typed iD until the minter acts.
      */
     public record SignInResult(Outcome outcome, String orcidId, String typedOrcidId, String raidTitle,
-                               String servicePointName, boolean remembered, Instant invitationExpiresAt) {
+                               String servicePointName, boolean remembered, boolean heldForMinter,
+                               Instant invitationExpiresAt) {
         static SignInResult declined(final Invitation invitation) {
             return new SignInResult(Outcome.DECLINED, null, invitation.orcidId(), invitation.raidTitle(),
-                    invitation.servicePointName(), false, invitation.expiresAt());
+                    invitation.servicePointName(), false, false, invitation.expiresAt());
         }
 
-        static SignInResult authenticated(final Invitation invitation, final String orcidId, final boolean remembered) {
+        static SignInResult authenticated(final Invitation invitation, final String orcidId, final boolean remembered,
+                                          final boolean heldForMinter) {
             return new SignInResult(Outcome.AUTHENTICATED, orcidId, invitation.orcidId(), invitation.raidTitle(),
-                    invitation.servicePointName(), remembered, invitation.expiresAt());
+                    invitation.servicePointName(), remembered, heldForMinter, invitation.expiresAt());
         }
     }
 }

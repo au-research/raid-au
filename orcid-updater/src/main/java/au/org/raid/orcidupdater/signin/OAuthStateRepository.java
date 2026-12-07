@@ -16,17 +16,19 @@ public class OAuthStateRepository {
     private final JdbcClient jdbcClient;
 
     /** Also clears abandoned sign-ins, so the table only holds ones still in progress. */
-    public void insert(final byte[] stateHash, final UUID invitationId, final byte[] emailHash,
-                       final Instant createdAt, final Instant expiresAt) {
+    public void insert(final byte[] stateHash, final UUID invitationId, final byte[] invitedEmailHash,
+                       final byte[] emailHash, final Instant createdAt, final Instant expiresAt) {
         jdbcClient.sql("DELETE FROM oauth_state WHERE expires_at <= :now")
                 .param("now", utc(createdAt))
                 .update();
         jdbcClient.sql("""
-                        INSERT INTO oauth_state (state_hash, invitation_id, email_hash, created_at, expires_at)
-                        VALUES (:stateHash, :invitationId, :emailHash, :createdAt, :expiresAt)
+                        INSERT INTO oauth_state (state_hash, invitation_id, invited_email_hash, email_hash,
+                                                 created_at, expires_at)
+                        VALUES (:stateHash, :invitationId, :invitedEmailHash, :emailHash, :createdAt, :expiresAt)
                         """)
                 .param("stateHash", stateHash)
                 .param("invitationId", invitationId)
+                .param("invitedEmailHash", invitedEmailHash)
                 .param("emailHash", emailHash)
                 .param("createdAt", utc(createdAt))
                 .param("expiresAt", utc(expiresAt))
@@ -40,17 +42,18 @@ public class OAuthStateRepository {
     public Optional<OAuthState> consume(final byte[] stateHash) {
         return jdbcClient.sql("""
                         DELETE FROM oauth_state WHERE state_hash = :stateHash
-                        RETURNING invitation_id, email_hash, expires_at
+                        RETURNING invitation_id, invited_email_hash, email_hash, expires_at
                         """)
                 .param("stateHash", stateHash)
                 .query((rs, row) -> new OAuthState(rs.getObject("invitation_id", UUID.class),
-                        rs.getBytes("email_hash"), rs.getObject("expires_at", OffsetDateTime.class).toInstant()))
+                        rs.getBytes("invited_email_hash"), rs.getBytes("email_hash"),
+                        rs.getObject("expires_at", OffsetDateTime.class).toInstant()))
                 .optional();
     }
 
-    /** Drops sign-ins in progress that carry this email fingerprint (RAID-1006). @return how many */
+    /** Drops sign-ins in progress that carry this email fingerprint, for a deletion request. @return how many */
     public int deleteByEmailHash(final byte[] emailHash) {
-        return jdbcClient.sql("DELETE FROM oauth_state WHERE email_hash = :emailHash")
+        return jdbcClient.sql("DELETE FROM oauth_state WHERE email_hash = :emailHash OR invited_email_hash = :emailHash")
                 .param("emailHash", emailHash)
                 .update();
     }
@@ -59,7 +62,11 @@ public class OAuthStateRepository {
         return instant.atOffset(ZoneOffset.UTC);
     }
 
-    /** emailHash is null unless the researcher ticked "Remember me". */
-    public record OAuthState(UUID invitationId, byte[] emailHash, Instant expiresAt) {
+    /**
+     * invitedEmailHash is the invited address's fingerprint, null for a sign-in started before it was
+     * recorded or from a link whose fingerprint didn't open. emailHash is null unless the researcher
+     * ticked "Remember me".
+     */
+    public record OAuthState(UUID invitationId, byte[] invitedEmailHash, byte[] emailHash, Instant expiresAt) {
     }
 }
