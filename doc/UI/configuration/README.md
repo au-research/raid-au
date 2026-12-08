@@ -97,6 +97,7 @@ If any of these is missing, the build stops and names it. Where a setting can al
 | `iamClientId` | text | `IAM_CLIENT_ID` | Keycloak client used to fetch public RAiD data. |
 | `raidEnv` | text | `RAID_ENV` | Name of the environment: `prod`, `demo`, `test` or `dev`. |
 | `appUrl` | URL | None. File only. | Address of the agency's web app, used for the Show in RAiD App, Edit in RAiD App and new RAiD links. |
+| `siteUrl` | URL | None. File only. | The public address the site is served from, for example `https://static.your-env.raid.org.au`. Used for the sitemap and the related RAiD links. There is no default. A blank value counts as missing. |
 | `supportEmail` | email address | None. File only. | The helpdesk address, shown in the footer. A blank value counts as missing. |
 | (secret) | text | `IAM_CLIENT_SECRET`. Environment only. | Secret for the `iamClientId` client. Never put it in the file. |
 
@@ -112,7 +113,6 @@ If any of these is missing, the build stops and names it. Where a setting can al
 | Setting | Type or allowed values | If omitted | What it does |
 |---|---|---|---|
 | `contactEmail` | email address | Not shown. | A second contact address, shown in the generic footer after `supportEmail`. |
-| `siteUrl` | URL | `https://static.prod.raid.org.au` (ARDC's address) | The public address the site is served from, used for the sitemap. Set it for every deployment that is not ARDC production. |
 | `raidResolverUrl` | URL | `https://raid.org/` | Address of the global RAiD resolver, shown above each title. |
 | `analytics.gaMeasurementId` | Google tag ID | No tracking on production hosts. | Read in the browser. Used on hosts whose name contains `prod`. |
 | `analytics.gaMeasurementIdDemo` | Google tag ID | No tracking on demo hosts. | Read in the browser. Used on hosts whose name contains `demo`. |

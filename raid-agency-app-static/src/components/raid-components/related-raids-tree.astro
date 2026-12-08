@@ -4,6 +4,8 @@ import type { RaidDto, RelatedRaid } from "@/generated/raid";
 import mapping from "@/mapping/data/general-mapping.json";
 import { raids } from "@/store/raids";
 import { hyperlinkFlexibleHandles } from "@/utils/hyperlink-utils";
+import { getSiteConfig } from "@/config";
+import { buildLandingBaseUrl } from "@/utils/raid-url";
 
 interface Props {
   relatedRaids: RelatedRaid[];
@@ -11,7 +13,7 @@ interface Props {
 }
 
 const { relatedRaids, currentRaidId } = Astro.props as Props;
-const baseUrl = import.meta.env.PUBLIC_BASE_URL || 'https://static.prod.raid.org.au/raids/';
+const baseUrl = buildLandingBaseUrl(getSiteConfig().siteUrl);
 
 interface RelatedRaidWithLevel extends RelatedRaid {
   level: number;

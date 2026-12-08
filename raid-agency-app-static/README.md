@@ -140,6 +140,8 @@ Copy `app-config.template.json` to `public/app-config.json` and fill in your val
 
 `supportEmail` is also **required**. It is the helpdesk address shown in the footer, and `npm run build` and `npm run dev` stop with an error if it is missing or blank. It can only be set in `public/app-config.json`. `contactEmail` is optional. See the [configuration reference](../doc/UI/configuration/README.md) for every required and optional setting.
 
+`siteUrl` is **required**. It is the public address your landing pages are served from, for example `https://static.your-env.raid.org.au`. The sitemap and the related RAiD links use it, so each agency links to its own landing pages. There is no default. It can only be set in `public/app-config.json`, and `npm run build` and `npm run dev` stop with an error if it is missing or blank.
+
 `appUrl` is **required**. It is the base URL of your RAiD web app (for ARDC environments, for example `https://app.prod.raid.org.au`). The landing pages use it for the "Show in RAiD App", "Edit in RAiD App" and "new RAiD" links, so each agency's links go to its own app. A trailing slash is optional. It can only be set in `public/app-config.json`, not as an environment variable, and `npm run build` and `npm run dev` stop with an error if it is missing. Like `raidEnv` and `siteUrl`, it is baked into the static HTML, so changing it needs a rebuild.
 
 This file is also served at `/app-config.json` at runtime. Google Analytics IDs are loaded from it client-side, so they can be updated without rebuilding.

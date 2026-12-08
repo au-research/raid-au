@@ -4,9 +4,9 @@ const handleRegex = /\((10[2]?[\d.]*\/[\w.]+)\)/g;
 
 // Function to replace handle identifiers in text with hyperlinks
 // 'text' is the input string containing handle identifiers
-// 'baseUrl' is the base URL to prepend to the handle (default is a sample URL)
+// 'baseUrl' is the base URL to prepend to the handle (required, see buildLandingBaseUrl)
 
-export const hyperlinkFlexibleHandles = (text: string, baseUrl: string = 'https://static.prod.raid.org.au/raids/') => {
+export const hyperlinkFlexibleHandles = (text: string, baseUrl: string) => {
     console.log("Text to hyperlink:", text);
     console.log("Base URL:", baseUrl);
  return text.replace(handleRegex, (match, handle) => {
