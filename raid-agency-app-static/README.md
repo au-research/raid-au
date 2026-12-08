@@ -20,8 +20,9 @@ The RAiD Agency Static App is a web application that fetches, processes, enriche
 ```text
 /
 ├── public/
-│   └── app-config.json     # Runtime configuration (endpoints, branding, analytics)
+│   └── app-config.json     # Local development configuration (neutral, do not deploy)
 ├── app-config.template.json # Starter template for other registration agencies
+├── app-config.ardc.example.json # Example for an ARDC environment (ARDC footer, top bar, analytics)
 ├── Dockerfile               # Two-stage build (Node builder → nginx)
 ├── docker-entrypoint.sh     # Supports APP_CONFIG_URL proxy at runtime
 ├── nginx/
