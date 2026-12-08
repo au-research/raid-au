@@ -1,37 +1,21 @@
 package au.org.raid.orcidupdater.work;
 
-import au.org.raid.orcidupdater.support.TestProperties;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 @DisplayName("WorkScheduler")
 class WorkSchedulerTest {
     private final WorkProcessor processor = mock(WorkProcessor.class);
-    private final WorkScheduler scheduler = new WorkScheduler(processor, TestProperties.complete());
+    private final WorkScheduler scheduler = new WorkScheduler(processor);
 
     @Test
-    @DisplayName("Keeps taking batches while they come back full, then waits for the next poll")
-    void drainsBacklog() {
-        when(processor.processDue()).thenReturn(20, 20, 7);
-
+    @DisplayName("Each scheduled run is one poll of the processor, which drains and survives failures itself")
+    void polls() {
         scheduler.poll();
 
-        verify(processor, times(3)).processDue();
-    }
-
-    @Test
-    @DisplayName("A failed poll (e.g. database down) doesn't stop later polls")
-    void survivesFailure() {
-        when(processor.processDue()).thenThrow(new IllegalStateException("database down")).thenReturn(0);
-
-        scheduler.poll();
-        scheduler.poll();
-
-        verify(processor, times(2)).processDue();
+        verify(processor).poll();
     }
 }

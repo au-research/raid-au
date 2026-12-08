@@ -349,5 +349,11 @@ public class OrcidUpdaterProperties {
         /** How long an instance may hold an item before another may take it over. */
         @NotNull
         private Duration claimTimeout = Duration.ofMinutes(5);
+        /**
+         * How long past due an unclaimed item must be to count as overdue in the
+         * {@code orcid.updater.work.overdue} gauge: the worker has stopped or can't keep up.
+         */
+        @NotNull
+        private Duration overdueAfter = Duration.ofMinutes(10);
     }
 }

@@ -89,7 +89,7 @@ outage, which can't help and takes the researcher endpoints down.
   yet, so the README change is enough.
 * The meters are not published anywhere yet. Only health is exposed, so
   RAs alert on health or the error log until a metrics endpoint or exporter
-  is added.
+  is added. (Since added: [metrics on a separate management port](2026-12-04_orcid-updater-metrics-management-port.md).)
 * The service failure retry does not use the work queue's attempt limit and
   backoff: an outage of any length is retried until the invitation expires,
   and the work item never records `failed_at` for a send.

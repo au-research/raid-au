@@ -232,6 +232,13 @@ class SecurityConfigTest {
         void health() throws Exception {
             mockMvc.perform(get("/actuator/health")).andExpect(status().isNotFound());
         }
+
+        @Test
+        @DisplayName("Probes on the public port, /livez and /readyz: " + NOT_BLOCKED_BY_SECURITY)
+        void probes() throws Exception {
+            mockMvc.perform(get("/livez")).andExpect(status().isNotFound());
+            mockMvc.perform(get("/readyz")).andExpect(status().isNotFound());
+        }
     }
 
     @Nested
@@ -341,6 +348,10 @@ class SecurityConfigTest {
             mockMvc.perform(get("/anything").with(jwt().authorities(new SimpleGrantedAuthority(ADMIN))))
                     .andExpect(forbiddenProblem());
             mockMvc.perform(get("/actuator/env")).andExpect(unauthorizedProblem());
+            // metrics are served only on a separate management port
+            mockMvc.perform(get("/actuator/prometheus")).andExpect(unauthorizedProblem());
+            mockMvc.perform(get("/actuator/prometheus").with(jwt().authorities(new SimpleGrantedAuthority(ADMIN))))
+                    .andExpect(forbiddenProblem());
         }
     }
 

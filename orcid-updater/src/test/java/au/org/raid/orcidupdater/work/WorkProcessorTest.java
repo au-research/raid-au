@@ -39,6 +39,7 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -59,8 +60,10 @@ class WorkProcessorTest {
     private final OrcidWriter orcidWriter = mock(OrcidWriter.class);
     private final IdReplacementService idReplacementService = mock(IdReplacementService.class);
     private final InvitationSendService invitationSendService = mock(InvitationSendService.class);
+    private final WorkMetrics workMetrics = mock(WorkMetrics.class);
     private final WorkProcessor processor = new WorkProcessor(workRepository, workQueue, raidServiceClient,
-            statusService, orcidWriter, idReplacementService, invitationSendService, TestProperties.complete(),
+            statusService, orcidWriter, idReplacementService, invitationSendService, workMetrics,
+            TestProperties.complete(),
             Clock.fixed(NOW, ZoneOffset.UTC));
 
     private static WorkItem status(final int attempts) {
@@ -82,6 +85,41 @@ class WorkProcessorTest {
     @BeforeEach
     void setUp() {
         when(raidServiceClient.updateContributorStatus(any(), any())).thenReturn(true);
+    }
+
+    @Nested
+    @DisplayName("Polling")
+    class Polling {
+        private List<WorkItem> statuses(final int count) {
+            return java.util.stream.IntStream.range(0, count).mapToObj(i -> status(0)).toList();
+        }
+
+        @Test
+        @DisplayName("Keeps taking batches while they come back full (20), then waits for the next poll")
+        void drainsBacklog() {
+            when(workRepository.claimDue(any(), any(), anyInt()))
+                    .thenReturn(statuses(20), statuses(20), statuses(7));
+
+            processor.poll();
+
+            verify(workRepository, times(3)).claimDue(any(), any(), anyInt());
+            verify(workMetrics, never()).pollFailed();
+        }
+
+        @Test
+        @DisplayName("A failed poll (e.g. database down) is logged and counted, and doesn't stop later polls")
+        void countsFailure(final CapturedOutput output) {
+            when(workRepository.requestStatusForExpiredInvitations(any()))
+                    .thenThrow(new DataAccessResourceFailureException("database down"))
+                    .thenReturn(0);
+
+            processor.poll();
+            processor.poll();
+
+            verify(workMetrics, times(1)).pollFailed();
+            verify(workRepository, times(1)).claimDue(any(), any(), anyInt());
+            assertThat(output.getAll()).contains("Work queue poll failed");
+        }
     }
 
     @Test
@@ -315,7 +353,8 @@ class WorkProcessorTest {
             final var properties = TestProperties.complete();
             properties.getWork().setMaxAttempts(1000);
             final var patient = new WorkProcessor(workRepository, workQueue, raidServiceClient, statusService,
-                    orcidWriter, idReplacementService, invitationSendService, properties, Clock.fixed(NOW, ZoneOffset.UTC));
+                    orcidWriter, idReplacementService, invitationSendService, workMetrics, properties,
+                    Clock.fixed(NOW, ZoneOffset.UTC));
             when(raidServiceClient.findRaid(HANDLE)).thenThrow(new RaidApiUnavailableException("down"));
 
             patient.process(new WorkItem(Kind.RAID_SYNC, HANDLE, 1, 900));

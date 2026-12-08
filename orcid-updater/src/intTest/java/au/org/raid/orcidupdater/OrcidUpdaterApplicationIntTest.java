@@ -3,6 +3,7 @@ package au.org.raid.orcidupdater;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.http.HttpEntity;
@@ -26,6 +27,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+// tests turn metrics export off by default; this turns it back on, as in production
+@AutoConfigureObservability(tracing = false)
 @DisplayName("ORCID updater application")
 class OrcidUpdaterApplicationIntTest {
 
@@ -92,6 +95,21 @@ class OrcidUpdaterApplicationIntTest {
         final var response = restTemplate.getForEntity("/actuator/env", String.class);
 
         assertThat(response.getStatusCode()).isIn(HttpStatus.UNAUTHORIZED, HttpStatus.NOT_FOUND);
+    }
+
+    @Test
+    @DisplayName("No separate management port: metrics are refused on the public port")
+    void metricsNotOnPublicPort() {
+        final var response = restTemplate.getForEntity("/actuator/prometheus", String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    @DisplayName("Liveness and readiness probes at /livez and /readyz")
+    void probes() {
+        assertThat(restTemplate.getForEntity("/livez", String.class).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(restTemplate.getForEntity("/readyz", String.class).getStatusCode()).isEqualTo(HttpStatus.OK);
     }
 
     @Test
