@@ -27,7 +27,8 @@ public class SignInController {
     public InvitationDetails getInvitation(@PathVariable final String token) {
         final var invitation = signInService.openInvitation(token);
         return new InvitationDetails(invitation.orcidId(), invitation.raidTitle(), invitation.servicePointName(),
-                properties.getOrcid().getClientName(), properties.getContactEmail(), invitation.expiresAt());
+                properties.getOrcid().getClientName(), properties.getRegistrationAgencyName(),
+                properties.getContactEmail(), invitation.expiresAt());
     }
 
     @PostMapping("/invitations/{token}/authentications")
@@ -44,7 +45,7 @@ public class SignInController {
 
     /** Contract schema Invitation: what the app's landing page shows. */
     public record InvitationDetails(String orcidId, String raidTitle, String servicePointName, String clientName,
-                                    String contactEmail, Instant expiresAt) {
+                                    String registrationAgencyName, String contactEmail, Instant expiresAt) {
     }
 
     public record StartAuthenticationRequest(boolean rememberMe) {

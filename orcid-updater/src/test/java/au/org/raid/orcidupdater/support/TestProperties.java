@@ -24,6 +24,7 @@ public final class TestProperties {
         properties.setApiKey("test-api-key");
         properties.setAppBaseUrl("https://app.example.org/");
         properties.setContactEmail("privacy@example.org");
+        properties.setRegistrationAgencyName("Example RA");
         return properties;
     }
 }

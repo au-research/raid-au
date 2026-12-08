@@ -85,6 +85,7 @@ class ResearcherDeletionIntTest {
         registry.add("orcid-updater.api-key", () -> "int-test-api-key");
         registry.add("orcid-updater.app-base-url", () -> "https://app.example.org");
         registry.add("orcid-updater.contact-email", () -> "privacy@example.org");
+        registry.add("orcid-updater.registration-agency-name", () -> "Example RA");
         registry.add("orcid-updater.work.enabled", () -> "false");
     }
 
@@ -135,10 +136,10 @@ class ResearcherDeletionIntTest {
     private void held(final String orcidId, final String typedId) {
         final var now = Instant.now();
         final var used = UUID.randomUUID();
-        invitationRepository.insert(used, randomBytes(), typedId, raid(HANDLE), now, now.plus(Duration.ofDays(14)));
+        InvitationFixtures.insertSent(invitationRepository, used, randomBytes(), typedId, raid(HANDLE), now, now.plus(Duration.ofDays(14)));
         invitationRepository.markUsed(used, orcidId, now);
         final var pending = UUID.randomUUID();
-        invitationRepository.insert(pending, randomBytes(), orcidId, raid(OTHER_HANDLE), now, now.plus(Duration.ofDays(14)));
+        InvitationFixtures.insertSent(invitationRepository, pending, randomBytes(), orcidId, raid(OTHER_HANDLE), now, now.plus(Duration.ofDays(14)));
         oauthStateRepository.insert(randomBytes(), pending, emailHasher.hash(email(orcidId)), now, now.plusSeconds(600));
 
         researcherRepository.saveAuthentication(orcidId, tokenCipher.encrypt("access-" + orcidId, orcidId),
@@ -157,7 +158,7 @@ class ResearcherDeletionIntTest {
     }
 
     private static RaidSummary raid(final String handle) {
-        return new RaidSummary(handle, "Coral reef resilience", "Reef Research Institute", List.of());
+        return new RaidSummary(handle, "Coral reef resilience", "Reef Research Institute", List.of(), "https://raid.org/" + handle, true);
     }
 
     private static byte[] randomBytes() {

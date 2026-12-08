@@ -2,8 +2,7 @@ package au.org.raid.orcidupdater.invitation;
 
 import au.org.raid.orcidupdater.config.OrcidUpdaterProperties;
 import au.org.raid.orcidupdater.crypto.EmailHasher;
-import au.org.raid.orcidupdater.crypto.InvitationLinkToken;
-import au.org.raid.orcidupdater.crypto.LinkCipher;
+import au.org.raid.orcidupdater.crypto.EmailCipher;
 import au.org.raid.orcidupdater.raidapi.RaidApiClient;
 import au.org.raid.orcidupdater.researcher.ResearcherRepository;
 import au.org.raid.orcidupdater.status.ContributorStatus;
@@ -18,8 +17,9 @@ import java.util.UUID;
 
 /**
  * Registers an invitation for a contributor (RAID-975, contract operation registerInvitation).
- * The email address is used to send the invitation and to compute its fingerprint, and is never
- * stored or logged.
+ * The email is not sent here: a background worker sends it once the RAiD's landing page is live
+ * ({@link InvitationSendService}). Until then the address is stored encrypted, and it is deleted
+ * when the email is sent or the invitation expires. It is never logged.
  */
 @Slf4j
 @Service
@@ -28,9 +28,8 @@ public class InvitationService {
     private final RaidApiClient raidApiClient;
     private final InvitationRepository invitationRepository;
     private final ResearcherRepository researcherRepository;
-    private final InvitationEmailSender emailSender;
     private final EmailHasher emailHasher;
-    private final LinkCipher linkCipher;
+    private final EmailCipher emailCipher;
     private final OrcidUpdaterProperties properties;
     private final WorkQueue workQueue;
     private final TransactionTemplate transactionTemplate;
@@ -45,7 +44,6 @@ public class InvitationService {
 
         final var emailHash = emailHasher.hash(request.email());
 
-        // the email is sent inside the transaction, so a failed send rolls the invitation back
         return transactionTemplate.execute(status -> {
             invitationRepository.lockOrcidId(request.contributorId());
 
@@ -59,26 +57,26 @@ public class InvitationService {
             }
 
             final var now = clock.instant();
-            final var pending = invitationRepository.findPendingExpiry(request.contributorId(), now);
+            final var pending = invitationRepository.findPending(request.contributorId(), now);
             if (pending.isPresent()) {
-                log.info("Invitation on {} already pending until {}; no email sent",
-                        request.handle(), pending.get());
+                log.info("Invitation on {} already pending; no new email", request.handle());
                 return new InvitationResponse(request.contributorId(), ContributorStatus.AWAITING_AUTHENTICATION,
-                        false, pending.get());
+                        false, pending.get().sent() ? pending.get().expiresAt() : null);
             }
 
-            final var token = InvitationLinkToken.issue(emailHash, linkCipher);
+            // the email waits for the landing page; the address is kept encrypted until it is sent
             final var id = UUID.randomUUID();
-            final var expiresAt = now.plus(properties.getInvitation().getExpiry());
-            invitationRepository.insert(id, token.lookupHash(), request.contributorId(), raid, now, expiresAt);
+            final var invitation = properties.getInvitation();
+            final var provisionalExpiry = now.plus(invitation.getLandingPage().getWaitLimit())
+                    .plus(invitation.getExpiry());
+            invitationRepository.insertWaiting(id, request.contributorId(), raid,
+                    emailCipher.encrypt(request.email(), id), now, provisionalExpiry);
             workQueue.requestStatus(request.contributorId());
+            workQueue.requestInvitationSend(id);
 
-            final var link = properties.appUrl("/invitations/" + token.encode());
-            emailSender.send(request.email(), raid, link, expiresAt);
-
-            log.info("Invitation {} sent on {}, expires {}", id, request.handle(), expiresAt);
+            log.info("Invitation {} queued on {}", id, request.handle());
             return new InvitationResponse(request.contributorId(), ContributorStatus.AWAITING_AUTHENTICATION,
-                    true, expiresAt);
+                    true, null);
         });
     }
 }

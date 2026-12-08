@@ -23,6 +23,7 @@ import java.util.function.Supplier;
 @Component
 public class RaidApiClient {
     static final String PRIMARY_TITLE_TYPE = "https://vocabulary.raid.org/title.type.schema/5";
+    public static final String OPEN_ACCESS = "https://vocabularies.coar-repositories.org/access_rights/c_abf2/";
 
     private final RestClient restClient;
 
@@ -67,7 +68,13 @@ public class RaidApiClient {
                 .retrieve()
                 .body(JsonNode.class));
 
-        return new RaidSummary(handle, primaryTitle(raid), servicePointName(servicePoint), contributorIds(raid));
+        return new RaidSummary(handle, primaryTitle(raid), servicePointName(servicePoint), contributorIds(raid),
+                raid.path("identifier").path("id").asText(null), isOpen(raid));
+    }
+
+    /** Open access; anything else (embargoed, or no access type) counts as not open. */
+    public static boolean isOpen(final JsonNode raid) {
+        return OPEN_ACCESS.equals(raid.path("access").path("type").path("id").asText(null));
     }
 
     private <T> T call(final String handle, final Supplier<T> request) {

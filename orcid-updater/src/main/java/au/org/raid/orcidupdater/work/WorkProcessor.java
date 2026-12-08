@@ -1,15 +1,16 @@
 package au.org.raid.orcidupdater.work;
 
 import au.org.raid.orcidupdater.config.OrcidUpdaterProperties;
+import au.org.raid.orcidupdater.invitation.InvitationSendService;
 import au.org.raid.orcidupdater.orcid.OrcidRaid;
 import au.org.raid.orcidupdater.orcid.OrcidWriter;
+import au.org.raid.orcidupdater.raidapi.RaidApiClient;
 import au.org.raid.orcidupdater.raidapi.RaidApiUnavailableException;
 import au.org.raid.orcidupdater.raidapi.RaidServiceClient;
 import au.org.raid.orcidupdater.serviceauth.ServiceTokenException;
 import au.org.raid.orcidupdater.status.ContributorStatus;
 import au.org.raid.orcidupdater.status.ContributorStatusService;
 import au.org.raid.orcidupdater.work.WorkRepository.WorkItem;
-import com.fasterxml.jackson.databind.JsonNode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -32,7 +33,7 @@ import java.util.stream.Collectors;
 @Component
 @RequiredArgsConstructor
 public class WorkProcessor {
-    static final String OPEN_ACCESS = "https://vocabularies.coar-repositories.org/access_rights/c_abf2/";
+    static final String OPEN_ACCESS = RaidApiClient.OPEN_ACCESS;
     /** Bounds the doubling, so a large max-attempts setting can't overflow the wait. */
     private static final int MAX_BACKOFF_DOUBLINGS = 16;
 
@@ -42,6 +43,7 @@ public class WorkProcessor {
     private final ContributorStatusService statusService;
     private final OrcidWriter orcidWriter;
     private final IdReplacementService idReplacementService;
+    private final InvitationSendService invitationSendService;
     private final OrcidUpdaterProperties properties;
     private final Clock clock;
 
@@ -64,6 +66,13 @@ public class WorkProcessor {
                 case STATUS -> pushStatus(item.key());
                 case RAID_SYNC -> syncRaid(item.key());
                 case ID_REPLACEMENT -> idReplacementService.replace(UUID.fromString(item.key()));
+                case INVITATION_SEND -> {
+                    final var checkAgainAt = invitationSendService.sendWhenReady(UUID.fromString(item.key()));
+                    if (checkAgainAt.isPresent()) {
+                        workRepository.postpone(item, checkAgainAt.get());
+                        return;
+                    }
+                }
             }
             workRepository.complete(item);
         } catch (final RaidApiUnavailableException | ServiceTokenException e) {
@@ -96,7 +105,7 @@ public class WorkProcessor {
             log.warn("RAiD {} not found in the RAiD API; nothing written to ORCID", handle);
             return;
         }
-        if (!isOpen(raid.get())) {
+        if (!RaidApiClient.isOpen(raid.get())) {
             // written when the embargo ends: the RAiD API's access handler saves the RAiD as open,
             // and that save notifies the updater again
             log.info("RAiD {} is not open access; held back from ORCID", handle);
@@ -108,14 +117,15 @@ public class WorkProcessor {
 
     /**
      * The item as it appears in the log. A STATUS item's key is the contributor's ORCID iD, which
-     * is kept out of the log; a RAID_SYNC item's key is the RAiD handle and an ID_REPLACEMENT
-     * item's is the invitation id.
+     * is kept out of the log; a RAID_SYNC item's key is the RAiD handle, and an ID_REPLACEMENT or
+     * INVITATION_SEND item's is the invitation id.
      */
     static String describe(final WorkItem item) {
         return switch (item.kind()) {
             case STATUS -> "STATUS for a contributor";
             case RAID_SYNC -> "RAID_SYNC " + item.key();
             case ID_REPLACEMENT -> "ID_REPLACEMENT for invitation " + item.key();
+            case INVITATION_SEND -> "INVITATION_SEND for invitation " + item.key();
         };
     }
 
@@ -123,10 +133,6 @@ public class WorkProcessor {
     static Map<OrcidWriter.Outcome, Long> outcomeCounts(final List<OrcidWriter.EntryOutcome> outcomes) {
         return outcomes.stream().collect(Collectors.groupingBy(OrcidWriter.EntryOutcome::outcome,
                 () -> new EnumMap<>(OrcidWriter.Outcome.class), Collectors.counting()));
-    }
-
-    private static boolean isOpen(final JsonNode raid) {
-        return OPEN_ACCESS.equals(raid.path("access").path("type").path("id").asText(null));
     }
 
     private void retryLater(final WorkItem item, final String failure) {

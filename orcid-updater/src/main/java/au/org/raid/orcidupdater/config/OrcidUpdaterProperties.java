@@ -1,14 +1,17 @@
 package au.org.raid.orcidupdater.config;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import lombok.Getter;
 import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
+import java.net.URI;
 import java.time.Duration;
 
 /**
@@ -57,6 +60,10 @@ public class OrcidUpdaterProperties {
     @NotNull
     private Work work = new Work();
 
+    @Valid
+    @NotNull
+    private Bounce bounce = new Bounce();
+
     /** HMAC-SHA-256 key for the email fingerprint kept when a researcher ticks "Remember me". */
     @NotBlank
     private String emailHashSecret;
@@ -86,11 +93,19 @@ public class OrcidUpdaterProperties {
     private String appBaseUrl;
 
     /**
-     * Where researchers ask the RA to delete their stored data, returned with the invitation for
-     * the app's landing page. The RA's own contact, never a service point's.
+     * The RA's own contact, never a service point's: named in the invitation email so a recipient
+     * can check it is genuine, and returned with the invitation for the app's landing page, where
+     * researchers also ask for their stored data to be deleted.
      */
     @NotBlank
     private String contactEmail;
+
+    /**
+     * The registration agency's name as researchers know it, e.g. "ARDC". The invitation email
+     * is sent by it on behalf of the service point, and the landing page names it.
+     */
+    @NotBlank
+    private String registrationAgencyName;
 
     /** A URL in the RAiD app; a trailing slash on the base URL is ignored. */
     public String appUrl(final String path) {
@@ -149,13 +164,145 @@ public class OrcidUpdaterProperties {
         /** Sender on the RA's own domain. */
         @NotBlank
         private String from;
+        /**
+         * Optional envelope sender (Return-Path), where mail servers send bounces. Unset: they go
+         * to {@link #from}. Set it to the mailbox the updater reads bounces from.
+         */
+        private String bounceAddress;
+    }
+
+    /**
+     * The mailbox bounces arrive in, read over IMAP. Optional: with no host, bounces are not read
+     * and an email that bounces after the mail server accepted it goes unnoticed.
+     */
+    @Getter
+    @Setter
+    public static class Bounce {
+        private String imapHost;
+        @Min(1)
+        private int imapPort = 993;
+        private String imapUsername;
+        private String imapPassword;
+        /** IMAP over TLS (imaps); false only for a local test server. */
+        private boolean imapSsl = true;
+        @NotBlank
+        private String folder = "INBOX";
+        @NotNull
+        private Duration pollInterval = Duration.ofMinutes(5);
+        /** Messages read per poll. */
+        @Min(1)
+        private int batchSize = 50;
+
+        public boolean isEnabled() {
+            return imapHost != null && !imapHost.isBlank();
+        }
+
+        /** With a host, the login is required; named so the startup failure says which. */
+        @AssertTrue(message = "imap-username and imap-password are required when bounce.imap-host is set")
+        public boolean isImapLoginSet() {
+            return !isEnabled() || (imapUsername != null && !imapUsername.isBlank()
+                    && imapPassword != null && !imapPassword.isBlank());
+        }
     }
 
     @Getter
     @Setter
     public static class Invitation {
+        /** How long the link works, counted from when the email is sent. */
         @NotNull
         private Duration expiry = Duration.ofDays(14);
+        @Valid
+        @NotNull
+        private LandingPage landingPage = new LandingPage();
+        /**
+         * Wait before trying an email again after a service failure (mail server unreachable,
+         * refusing the updater's credentials, or failing temporarily). Tried until the invitation
+         * expires.
+         */
+        @NotNull
+        private Duration sendRetryInterval = Duration.ofMinutes(15);
+        /**
+         * Operators are alerted (health DOWN and an error log line) after this many service
+         * failures in a row. A rejected address is not a service failure.
+         */
+        @Min(1)
+        private int alertThreshold = 5;
+        @Valid
+        @NotNull
+        private Email email = new Email();
+    }
+
+    /**
+     * How the invitation email looks. With nothing set it has a neutral appearance and no ARDC
+     * branding.
+     */
+    @Getter
+    @Setter
+    public static class Email {
+        /** The neutral default: dark slate, which white text on the button reads well against. */
+        public static final String DEFAULT_MAIN_COLOUR = "#1F2937";
+
+        /**
+         * A folder holding the RA's own invitation.html.mustache and invitation.txt.mustache,
+         * used instead of the built-in wording. Both must be there, and each must contain the
+         * recipient's address, the link, and the agency's name and contact, or startup fails.
+         */
+        private String templateDir;
+        /** An https address of the agency's logo, shown at the top of the HTML email. */
+        @Pattern(regexp = "https://\\S+", message = "must be an https URL")
+        private String logoUrl;
+        /** The header and button colour as #RRGGBB. White text must be readable on it. */
+        @NotBlank
+        @Pattern(regexp = "#[0-9A-Fa-f]{6}", message = "must be a colour as #RRGGBB")
+        private String mainColour = DEFAULT_MAIN_COLOUR;
+        /** A line at the foot of the email, e.g. the agency's postal address. */
+        private String footer;
+    }
+
+    /**
+     * The invitation email waits until the RAiD's landing page is live, so the title can link to
+     * it. Landing pages may be built some time after the RAiD is saved.
+     */
+    @Getter
+    @Setter
+    public static class LandingPage {
+        /**
+         * Only RAiD URLs under this base are fetched. Any other URL is never requested, and the
+         * email is sent with the title as plain text.
+         */
+        @NotBlank
+        private String baseUrl = "https://raid.org/";
+        /** Wait between checks of a landing page that is not live yet. */
+        @NotNull
+        private Duration checkInterval = Duration.ofMinutes(15);
+        /** After this long, counted from the invitation request, the email is sent anyway. */
+        @NotNull
+        private Duration waitLimit = Duration.ofHours(3);
+        /** For each check, covering connecting, redirects and reading the page. */
+        @NotNull
+        private Duration requestTimeout = Duration.ofSeconds(10);
+
+        /** Whether {@code url} is under {@link #baseUrl}, compared as parsed URLs, not text. */
+        public boolean allows(final String url) {
+            if (url == null) {
+                return false;
+            }
+            final URI base;
+            final URI candidate;
+            try {
+                base = URI.create(baseUrl.endsWith("/") ? baseUrl : baseUrl + "/");
+                candidate = URI.create(url).normalize();
+            } catch (final IllegalArgumentException e) {
+                return false;
+            }
+            return base.getHost() != null && candidate.getHost() != null
+                    && candidate.getRawUserInfo() == null
+                    && base.getScheme().equalsIgnoreCase(candidate.getScheme())
+                    && base.getHost().equalsIgnoreCase(candidate.getHost())
+                    && base.getPort() == candidate.getPort()
+                    && candidate.getRawPath() != null
+                    && candidate.getRawPath().startsWith(base.getRawPath());
+        }
     }
 
     /**

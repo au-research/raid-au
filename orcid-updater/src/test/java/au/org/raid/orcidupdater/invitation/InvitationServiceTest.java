@@ -1,9 +1,8 @@
 package au.org.raid.orcidupdater.invitation;
 
 import au.org.raid.orcidupdater.config.OrcidUpdaterProperties;
+import au.org.raid.orcidupdater.crypto.EmailCipher;
 import au.org.raid.orcidupdater.crypto.EmailHasher;
-import au.org.raid.orcidupdater.crypto.InvitationLinkToken;
-import au.org.raid.orcidupdater.crypto.LinkCipher;
 import au.org.raid.orcidupdater.orcid.OrcidMemberClient;
 import au.org.raid.orcidupdater.raidapi.MinterNotPermittedException;
 import au.org.raid.orcidupdater.raidapi.RaidApiClient;
@@ -22,6 +21,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -35,7 +35,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -43,40 +42,39 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-/** RAID-975 invitation scenarios, with the RAiD API, database and mail server stubbed. */
+/** Registering an invitation: stored and queued; the email is sent later. */
 @ExtendWith(OutputCaptureExtension.class)
 @DisplayName("InvitationService")
 class InvitationServiceTest {
     private static final String HANDLE = "10.82841/86bf1b6c";
     private static final String TYPED_ID = "https://orcid.org/0000-0002-1825-0097";
     private static final String OTHER_ID = "https://orcid.org/0000-0001-5109-3700";
-    private static final String EMAIL = " Researcher@Example.edu ";
+    private static final String EMAIL = "Researcher@Example.edu";
     private static final String NORMALISED_EMAIL = "researcher@example.edu";
     private static final String MINTER_TOKEN = "minter-token";
     private static final Instant NOW = Instant.parse("2026-10-26T01:00:00Z");
     private static final RaidSummary RAID = new RaidSummary(HANDLE, "Coral reef resilience",
-            "Reef Research Institute", List.of(TYPED_ID));
+            "Reef Research Institute", List.of(TYPED_ID), "https://raid.org/" + HANDLE, true);
 
     private final RaidApiClient raidApiClient = mock(RaidApiClient.class);
     private final InvitationRepository invitationRepository = mock(InvitationRepository.class);
     private final ResearcherRepository researcherRepository = mock(ResearcherRepository.class);
-    private final InvitationEmailSender emailSender = mock(InvitationEmailSender.class);
     private final WorkQueue workQueue = mock(WorkQueue.class);
     private final PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
     private final OrcidUpdaterProperties properties = TestProperties.complete();
     private final EmailHasher emailHasher = new EmailHasher(properties);
-    private final LinkCipher linkCipher = new LinkCipher(properties);
+    private final EmailCipher emailCipher = new EmailCipher(properties);
 
     private InvitationService service;
 
     @BeforeEach
     void setUp() {
-        service = new InvitationService(raidApiClient, invitationRepository, researcherRepository, emailSender,
-                emailHasher, linkCipher, properties, workQueue, new TransactionTemplate(transactionManager),
+        service = new InvitationService(raidApiClient, invitationRepository, researcherRepository, emailHasher,
+                emailCipher, properties, workQueue, new TransactionTemplate(transactionManager),
                 Clock.fixed(NOW, ZoneOffset.UTC));
         when(raidApiClient.findEditableRaid(HANDLE, MINTER_TOKEN)).thenReturn(RAID);
         when(researcherRepository.findOrcidIdByConsentedEmailHash(any())).thenReturn(Optional.empty());
-        when(invitationRepository.findPendingExpiry(anyString(), any())).thenReturn(Optional.empty());
+        when(invitationRepository.findPending(anyString(), any())).thenReturn(Optional.empty());
     }
 
     private InvitationResponse register(final String contributorId) {
@@ -84,30 +82,26 @@ class InvitationServiceTest {
     }
 
     @Test
-    @DisplayName("New contributor email: pending invitation with a single-use token, email sent to the normalised address")
+    @DisplayName("New invitation: stored waiting, address encrypted, send and status queued, no expiry yet")
     void newInvitation() {
         final var response = register(TYPED_ID);
 
-        final var expiry = NOW.plus(Duration.ofDays(14));
         assertThat(response).isEqualTo(new InvitationResponse(TYPED_ID, ContributorStatus.AWAITING_AUTHENTICATION,
-                true, expiry));
+                true, null));
 
-        final var tokenHash = ArgumentCaptor.forClass(byte[].class);
-        verify(invitationRepository).insert(any(UUID.class), tokenHash.capture(), eq(TYPED_ID), eq(RAID),
-                eq(NOW), eq(expiry));
-
-        final var link = ArgumentCaptor.forClass(String.class);
-        verify(emailSender).send(eq(EMAIL), eq(RAID), link.capture(), eq(expiry));
-        assertThat(link.getValue()).startsWith("https://app.example.org/invitations/");
+        final var id = ArgumentCaptor.forClass(UUID.class);
+        final var encrypted = ArgumentCaptor.forClass(byte[].class);
+        // provisional expiry: the wait limit plus the link's lifetime, reset when the email is sent
+        verify(invitationRepository).insertWaiting(id.capture(), eq(TYPED_ID), eq(RAID), encrypted.capture(),
+                eq(NOW), eq(NOW.plus(Duration.ofHours(3)).plus(Duration.ofDays(14))));
+        verify(workQueue).requestInvitationSend(id.getValue());
         // the worker pushes AWAITING_AUTHENTICATION to the RAiD API
         verify(workQueue).requestStatus(TYPED_ID);
 
-        // the stored hash is of the token in the link, and the link carries the email fingerprint
-        final var token = InvitationLinkToken.parse(link.getValue().substring(link.getValue().lastIndexOf('/') + 1))
-                .orElseThrow();
-        assertThat(token.lookupHash()).isEqualTo(tokenHash.getValue());
-        assertThat(linkCipher.decrypt(token.sealedEmailHash(), token.random()))
-                .contains(emailHasher.hash(NORMALISED_EMAIL));
+        // the address is stored only encrypted, and opens only for this invitation
+        assertThat(new String(encrypted.getValue(), StandardCharsets.ISO_8859_1)).doesNotContainIgnoringCase(EMAIL);
+        assertThat(emailCipher.decrypt(encrypted.getValue(), id.getValue())).contains(EMAIL);
+        assertThat(emailCipher.decrypt(encrypted.getValue(), UUID.randomUUID())).isEmpty();
     }
 
     @Test
@@ -118,11 +112,11 @@ class InvitationServiceTest {
         final var order = inOrder(invitationRepository, researcherRepository);
         order.verify(invitationRepository).lockOrcidId(TYPED_ID);
         order.verify(researcherRepository).findOrcidIdByConsentedEmailHash(any());
-        order.verify(invitationRepository).insert(any(), any(), any(), any(), any(), any());
+        order.verify(invitationRepository).insertWaiting(any(), any(), any(), any(), any(), any());
     }
 
     @Test
-    @DisplayName("Consented match: returns the authenticated iD, sends no email, records nothing")
+    @DisplayName("Consented match: returns the authenticated iD, queues no email, records nothing")
     void consentedMatch() {
         when(researcherRepository.findOrcidIdByConsentedEmailHash(emailHasher.hash(NORMALISED_EMAIL)))
                 .thenReturn(Optional.of(OTHER_ID));
@@ -130,73 +124,64 @@ class InvitationServiceTest {
         final var response = register(TYPED_ID);
 
         assertThat(response).isEqualTo(new InvitationResponse(OTHER_ID, ContributorStatus.AUTHENTICATED, false, null));
-        verifyNoInteractions(emailSender);
         // already authenticated, so the RAiD is written without waiting for a sign-in
         verify(workQueue).requestRaidSync(HANDLE);
-        verify(invitationRepository, never()).insert(any(), any(), any(), any(), any(), any());
+        verify(workQueue, never()).requestInvitationSend(any());
+        verify(invitationRepository, never()).insertWaiting(any(), any(), any(), any(), any(), any());
     }
 
     @Test
-    @DisplayName("Invitation already pending for this person: no second email, existing expiry returned")
-    void alreadyPending() {
+    @DisplayName("Invitation already sent to this person: no second email, existing expiry returned")
+    void alreadySent() {
         final var existing = NOW.plus(Duration.ofDays(3));
-        when(invitationRepository.findPendingExpiry(TYPED_ID, NOW)).thenReturn(Optional.of(existing));
+        when(invitationRepository.findPending(TYPED_ID, NOW))
+                .thenReturn(Optional.of(new InvitationRepository.Pending(existing, true)));
 
         final var response = register(TYPED_ID);
 
         assertThat(response).isEqualTo(new InvitationResponse(TYPED_ID, ContributorStatus.AWAITING_AUTHENTICATION,
                 false, existing));
-        verifyNoInteractions(emailSender, workQueue);
-        verify(invitationRepository, never()).insert(any(), any(), any(), any(), any(), any());
+        verifyNoInteractions(workQueue);
+        verify(invitationRepository, never()).insertWaiting(any(), any(), any(), any(), any(), any());
     }
 
     @Test
-    @DisplayName("iD not on the saved RAiD: refused before any lock, write or email")
+    @DisplayName("Invitation still waiting to be sent: no second email, and no expiry yet")
+    void alreadyWaiting() {
+        when(invitationRepository.findPending(TYPED_ID, NOW))
+                .thenReturn(Optional.of(new InvitationRepository.Pending(NOW.plus(Duration.ofDays(14)), false)));
+
+        final var response = register(TYPED_ID);
+
+        assertThat(response).isEqualTo(new InvitationResponse(TYPED_ID, ContributorStatus.AWAITING_AUTHENTICATION,
+                false, null));
+        verifyNoInteractions(workQueue);
+    }
+
+    @Test
+    @DisplayName("iD not on the saved RAiD: refused before any lock or write")
     void notAContributor() {
         assertThatThrownBy(() -> register(OTHER_ID)).isInstanceOf(ContributorNotOnRaidException.class);
 
-        verifyNoInteractions(invitationRepository, emailSender, transactionManager);
+        verifyNoInteractions(invitationRepository, workQueue, transactionManager);
     }
 
     @Test
-    @DisplayName("Minter can't edit the RAiD: refused before any lock, write or email")
+    @DisplayName("Minter can't edit the RAiD: refused before any lock or write")
     void notPermitted() {
         when(raidApiClient.findEditableRaid(HANDLE, MINTER_TOKEN)).thenThrow(new MinterNotPermittedException(HANDLE));
 
         assertThatThrownBy(() -> register(TYPED_ID)).isInstanceOf(MinterNotPermittedException.class);
 
-        verifyNoInteractions(invitationRepository, emailSender, transactionManager);
+        verifyNoInteractions(invitationRepository, workQueue, transactionManager);
     }
 
     @Test
-    @DisplayName("Email cannot be sent: error identifies an email failure, the invitation is rolled back, no address logged")
-    void emailFails(final CapturedOutput output) {
-        doThrow(new EmailDeliveryException("Invitation email for " + HANDLE + " was not sent: MailSendException", null))
-                .when(emailSender).send(any(), any(), any(), any());
-
-        assertThatThrownBy(() -> register(TYPED_ID)).isInstanceOf(EmailDeliveryException.class);
-
-        verify(transactionManager).rollback(any());
-        verify(transactionManager, never()).commit(any());
-        assertThat(output.getAll()).doesNotContain(NORMALISED_EMAIL).doesNotContainIgnoringCase("Researcher@Example");
-    }
-
-    @Test
-    @DisplayName("Neither the email address nor the ORCID iD appears in the logs on success")
-    void successDoesNotLogEmailOrId(final CapturedOutput output) {
+    @DisplayName("Neither the email address nor the ORCID iD appears in the logs")
+    void doesNotLogEmailOrId(final CapturedOutput output) {
         register(TYPED_ID);
 
-        assertThat(output.getAll()).contains("sent on " + HANDLE)
+        assertThat(output.getAll()).contains("queued on " + HANDLE)
                 .doesNotContain(OrcidMemberClient.bareId(TYPED_ID)).doesNotContainIgnoringCase(NORMALISED_EMAIL);
-    }
-
-    @Test
-    @DisplayName("A trailing slash on the public base URL does not double up in the link")
-    void linkJoin() {
-        register(TYPED_ID);
-
-        final var link = ArgumentCaptor.forClass(String.class);
-        verify(emailSender).send(any(), any(), link.capture(), any());
-        assertThat(link.getValue()).doesNotContain(".org//");
     }
 }

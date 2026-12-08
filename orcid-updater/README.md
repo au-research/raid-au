@@ -43,7 +43,26 @@ and the updater answers straight away. The work itself is queued in the
 * RAiD changed: read the RAiD from the RAiD API and bring its ORCID entries
   in step. An embargoed RAiD is held back; it is written when the embargo
   ends and the RAiD is saved as open.
-* A researcher's status changed (invitation sent or expired, signed in, token
+* An invitation was registered: send its email once the RAiD's landing page
+  is live, so the title can link to it. The page is checked every
+  `ORCID_UPDATER_INVITATION_LANDING_PAGE_CHECK_INTERVAL` until it is live or
+  `ORCID_UPDATER_INVITATION_LANDING_PAGE_WAIT_LIMIT` has passed; then the
+  email is sent with the title as plain text. An embargoed RAiD's email is
+  sent at once, because its landing page does not show the title. Until the
+  email is sent, the address is stored encrypted; it is deleted when the
+  email is sent or the invitation expires. The link's expiry starts when the
+  email is sent.
+
+  If the mail server rejects the address, the invitation fails at once and
+  the contributor's status becomes `AUTHENTICATION_FAILED`, so the minter
+  can correct the address. If the mail server can't be reached, refuses the
+  updater's credentials or fails temporarily, the email is tried again every
+  `ORCID_UPDATER_INVITATION_SEND_RETRY_INTERVAL` until the invitation
+  expires; if it expires unsent, the status becomes `AUTHENTICATION_FAILED`.
+  If the mail server accepts the email but it bounces later, the updater
+  only learns of it when it reads the bounce mailbox (see
+  [Bounces](#bounces)).
+* A researcher's status changed (invitation registered or expired, signed in, token
   rejected by ORCID): set it in the RAiD API with `PUT /contributor/status`.
   On sign-in, every RAiD that names the researcher is written to ORCID.
 
@@ -123,13 +142,25 @@ required setting is missing, and the startup error names each one.
 | `ORCID_UPDATER_MAIL_PASSWORD` | no | Secret |
 | `ORCID_UPDATER_MAIL_START_TLS` | no | Default `true` |
 | `ORCID_UPDATER_MAIL_FROM` | yes | Sender on the RA's own domain |
+| `ORCID_UPDATER_MAIL_BOUNCE_ADDRESS` | no | Envelope sender (Return-Path): where mail servers send bounces. Unset: `ORCID_UPDATER_MAIL_FROM` |
 | `ORCID_UPDATER_EMAIL_HASH_SECRET` | yes | Secret. Keys the email fingerprint kept for "Remember me" |
 | `ORCID_UPDATER_TOKEN_ENCRYPTION_KEY` | yes | Secret, at least 32 characters. Encrypts ORCID tokens and the updater's signing key at rest. Changing it makes stored tokens unreadable, and the updater creates a new signing key |
-| `ORCID_UPDATER_LINK_ENCRYPTION_KEY` | yes | Secret, at least 32 characters. Seals the email fingerprint inside invitation links |
+| `ORCID_UPDATER_LINK_ENCRYPTION_KEY` | yes | Secret, at least 32 characters. Seals the email fingerprint inside invitation links, and encrypts an invitation's address until its email is sent. Changing it while emails are waiting means those emails are never sent |
 | `ORCID_UPDATER_API_KEY` | yes | Secret. The RAiD API sends it as `X-Api-Key` |
 | `ORCID_UPDATER_APP_BASE_URL` | yes | The RA's RAiD app, e.g. `https://app.example.org`. Invitation links and the ORCID redirect URI point into it, and only its origin may call the updater from a browser (CORS) |
-| `ORCID_UPDATER_CONTACT_EMAIL` | yes | The RA's contact for researchers' privacy and deletion requests, returned to the app for its researcher pages. Not a service point contact |
-| `ORCID_UPDATER_INVITATION_EXPIRY` | no | Default `14d` |
+| `ORCID_UPDATER_REGISTRATION_AGENCY_NAME` | yes | The RA's name as researchers know it, e.g. `RAiD Australia`. The invitation email is sent in this name, and the app shows it |
+| `ORCID_UPDATER_CONTACT_EMAIL` | yes | The RA's contact for researchers' questions and privacy and deletion requests, given in the invitation email and returned to the app for its researcher pages. Not a service point contact |
+| `ORCID_UPDATER_INVITATION_EXPIRY` | no | Default `14d`. Counted from when the email is sent |
+| `ORCID_UPDATER_INVITATION_LANDING_PAGE_BASE_URL` | no | Default `https://raid.org/`. Only RAiD URLs under this base are fetched to check the landing page; for any other, the email is sent with the title as plain text |
+| `ORCID_UPDATER_INVITATION_LANDING_PAGE_CHECK_INTERVAL` | no | Default `15m`. Wait between checks of a landing page that is not live yet |
+| `ORCID_UPDATER_INVITATION_LANDING_PAGE_WAIT_LIMIT` | no | Default `3h`, counted from the invitation request. After this the email is sent with the title as plain text |
+| `ORCID_UPDATER_INVITATION_LANDING_PAGE_REQUEST_TIMEOUT` | no | Default `10s`. For each check of a landing page |
+| `ORCID_UPDATER_INVITATION_SEND_RETRY_INTERVAL` | no | Default `15m`. Wait before trying an invitation email again after a service failure |
+| `ORCID_UPDATER_INVITATION_EMAIL_TEMPLATE_DIR` | no | A folder holding the RA's own `invitation.html.mustache` and `invitation.txt.mustache` (see [Invitation email](#invitation-email)). Unset: the built-in wording |
+| `ORCID_UPDATER_INVITATION_EMAIL_LOGO_URL` | no | An `https` URL of the RA's logo, shown 40 pixels high in the HTML email's header. Unset: the RA's name instead |
+| `ORCID_UPDATER_INVITATION_EMAIL_MAIN_COLOUR` | no | Default `#1F2937` (dark grey). `#RRGGBB` for the header, button and links. White text on it must have a contrast of at least 4.5:1, or the updater will not start |
+| `ORCID_UPDATER_INVITATION_EMAIL_FOOTER` | no | A line under "Sent by", e.g. the RA's postal address |
+| `ORCID_UPDATER_INVITATION_ALERT_THRESHOLD` | no | Default `5`. Service failures in a row before operators are alerted (see [Health and alerts](#health-and-alerts)) |
 | `ORCID_UPDATER_ORCID_WRITE_MAX_ATTEMPTS` | no | Default `3`. Attempts per ORCID write when ORCID returns 5xx or 429, or doesn't respond |
 | `ORCID_UPDATER_ORCID_WRITE_INITIAL_BACKOFF` | no | Default `2s`. Wait before the second attempt, doubled before each later one |
 | `ORCID_UPDATER_ROR_API_URL` | no | Default `https://api.ror.org/v2`. Looks up the RAiD owner's organisation, which ORCID requires on every entry |
@@ -138,9 +169,135 @@ required setting is missing, and the startup error names each one.
 | `ORCID_UPDATER_WORK_MAX_ATTEMPTS` | no | Default `5`. Attempts per item while the RAiD API or Keycloak can't be reached |
 | `ORCID_UPDATER_WORK_INITIAL_BACKOFF` | no | Default `30s`. Wait before the second attempt, doubled before each later one |
 | `ORCID_UPDATER_WORK_CLAIM_TIMEOUT` | no | Default `5m`. How long an instance may hold an item before another may take it over |
+| `ORCID_UPDATER_BOUNCE_IMAP_HOST` | no | The bounce mailbox's IMAP server (see [Bounces](#bounces)). Unset: bounces are not read |
+| `ORCID_UPDATER_BOUNCE_IMAP_PORT` | no | Default `993` |
+| `ORCID_UPDATER_BOUNCE_IMAP_USERNAME` | with a host | |
+| `ORCID_UPDATER_BOUNCE_IMAP_PASSWORD` | with a host | Secret |
+| `ORCID_UPDATER_BOUNCE_IMAP_SSL` | no | Default `true` (IMAP over TLS). `false` only for a local test server |
+| `ORCID_UPDATER_BOUNCE_FOLDER` | no | Default `INBOX` |
+| `ORCID_UPDATER_BOUNCE_POLL_INTERVAL` | no | Default `5m` |
+| `ORCID_UPDATER_BOUNCE_BATCH_SIZE` | no | Default `50`. Messages read per poll |
 
-The updater listens on port 8090. `GET /actuator/health` is the health check;
-inside the container run `java -cp /opt Status http://localhost:8090/actuator/health`.
+The updater listens on port 8090.
+
+## Invitation email
+
+The email has an HTML and a plain-text version with the same words. It is
+sent in the registration agency's name on behalf of the service point, and
+tells the researcher:
+
+* who named them on which project, linking the title to the RAiD's landing
+  page when it is live;
+* that the email is for their address only;
+* what a RAiD is;
+* what they are asked to allow: the updater adds and keeps up to date an
+  entry on their ORCID record for this project, and for every other project
+  registered with the RA that names their iD;
+* how to withdraw permission at ORCID ("Trusted parties"), and that entries
+  already added stay;
+* when the link stops working, and that nothing changes if they do nothing;
+* whom to contact if unsure the email is genuine.
+
+The subject is fixed: "Confirm your ORCID iD for a research project".
+
+By default the email carries no ARDC branding. An RA brands it with
+`ORCID_UPDATER_INVITATION_EMAIL_LOGO_URL`, `_MAIN_COLOUR` and `_FOOTER`.
+
+### Using your own wording
+
+Copy the built-in templates from
+[src/main/resources/email](src/main/resources/email), change them, and set
+`ORCID_UPDATER_INVITATION_EMAIL_TEMPLATE_DIR` to the folder holding both
+files. They are [Mustache](https://mustache.github.io/mustache.5.html)
+templates. In the HTML version every value is HTML-escaped. Templates are
+checked at startup: the updater will not start if a file is missing, its
+syntax is broken, it uses an unknown placeholder, or it leaves out a
+required one.
+
+| Placeholder | Required | Value |
+|---|---|---|
+| `recipientEmail` | yes | The researcher's address |
+| `link` | yes | The sign-in link |
+| `agencyName` | yes | `ORCID_UPDATER_REGISTRATION_AGENCY_NAME` |
+| `contactEmail` | yes | `ORCID_UPDATER_CONTACT_EMAIL` |
+| `raidTitle` | no | The RAiD's primary title |
+| `raidHandle` | no | e.g. `10.82841/86bf1b6c` |
+| `landingPageUrl` | no | The RAiD's landing page; empty when it was not live in time or the RAiD is embargoed. Use `{{#landingPageUrl}}…{{/landingPageUrl}}` |
+| `servicePointName` | no | The service point that named the researcher; the agency's name when the RAiD API has none |
+| `clientName` | no | `ORCID_UPDATER_ORCID_CLIENT_NAME`, the name ORCID shows when asking for permission |
+| `expiryDate` | no | The day the link stops working, e.g. `9 November 2026` |
+| `raidInfoUrl` | no | `https://www.raid.org` |
+| `logoUrl`, `mainColour`, `footer` | no | The branding settings; `logoUrl` and `footer` are empty when unset |
+
+Keep the required placeholders in both files: the recipient notice, the
+link and the contact are what let a researcher tell a genuine email from a
+phishing one.
+
+## Bounces
+
+A mail server can accept an invitation email and the recipient's mail
+server bounce it later, for example when the mailbox doesn't exist. The
+bounce goes to the envelope sender, not back to the updater. To have the
+updater act on bounces, give it a mailbox to read:
+
+1. Create a mailbox for bounces, e.g. `orcid-updater-bounces@example.org`,
+   used for nothing else.
+2. Set `ORCID_UPDATER_MAIL_BOUNCE_ADDRESS` to it, so bounces go there.
+3. Set `ORCID_UPDATER_BOUNCE_IMAP_HOST`, `_USERNAME` and `_PASSWORD` so the
+   updater can read it.
+
+Every invitation email has a Message-ID that names its invitation, with a
+tag keyed from `ORCID_UPDATER_LINK_ENCRYPTION_KEY`, so a forged bounce
+can't end someone else's invitation. Each instance reads unread messages
+every `ORCID_UPDATER_BOUNCE_POLL_INTERVAL`. The updater acts only on a
+delivery status notification (RFC 3464) that reports a permanent failure
+(`Status: 5.x.x`) and quotes an invitation email's Message-ID:
+
+* the invitation fails and its link stops working;
+* the contributor's status becomes `AUTHENTICATION_FAILED`, so the minter
+  can correct the address;
+* a 5.7.x status (security or policy, such as SPF, DKIM or DMARC failing)
+  also counts as a service failure, because it is the RA's mail setup, not
+  the address (see [Health and alerts](#health-and-alerts));
+* the bounce is deleted.
+
+Anything else is marked read and left for operators: temporary failures and
+delays, auto-replies, bounces of other mail, and bounces in a format that
+isn't RFC 3464. A bounce for an invitation that was already used or has
+ended is deleted and changes nothing. If the mailbox can't be read, the
+updater logs an error each poll; bounces wait in the mailbox until it can.
+
+Changing `ORCID_UPDATER_LINK_ENCRYPTION_KEY` means bounces of emails sent
+before the change are no longer recognised.
+
+## Health and alerts
+
+* `GET /actuator/health/liveness`: use this to restart the updater.
+* `GET /actuator/health/readiness`: use this to send it traffic.
+* `GET /actuator/health`: use this to alert operators. It also reports
+  `DOWN` when invitation emails keep failing, so don't restart on it: a
+  restart can't fix the mail server.
+
+Inside the container, run
+`java -cp /opt Status http://localhost:8090/actuator/health/liveness`.
+
+Invitation sending counts service failures in a row, across every instance:
+the mail server unreachable, refusing the updater's credentials or failing
+temporarily, a stored address that can't be decrypted, a landing page
+not live within the wait limit (the email is still sent), and a bounce on
+security or policy grounds (5.7.x). After
+`ORCID_UPDATER_INVITATION_ALERT_THRESHOLD` of them the updater:
+
+* reports `invitationEmail` and the overall health as `DOWN`;
+* logs an error naming the last failure, and another on each further failure;
+* sets the gauge `orcid.updater.invitation.send.consecutive.failures`
+  (outcomes are counted in `orcid.updater.invitation.sends`). These are
+  Micrometer meters, but the updater does not publish metrics anywhere yet,
+  so alert on health or the error log.
+
+The next email the mail server accepts with no wait-limit failure ends the run,
+and health returns to `UP`. A rejected or bounced address is the recipient's
+problem, so it is never counted. No log line or health detail contains an email address.
 
 ## Local development
 

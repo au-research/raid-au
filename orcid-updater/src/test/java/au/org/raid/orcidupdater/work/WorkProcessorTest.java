@@ -1,5 +1,6 @@
 package au.org.raid.orcidupdater.work;
 
+import au.org.raid.orcidupdater.invitation.InvitationSendService;
 import au.org.raid.orcidupdater.orcid.OrcidRaid;
 import au.org.raid.orcidupdater.orcid.OrcidWriter;
 import au.org.raid.orcidupdater.raidapi.RaidApiUnavailableException;
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.mockito.ArgumentCaptor;
 
 import java.time.Clock;
@@ -56,8 +58,10 @@ class WorkProcessorTest {
     private final ContributorStatusService statusService = mock(ContributorStatusService.class);
     private final OrcidWriter orcidWriter = mock(OrcidWriter.class);
     private final IdReplacementService idReplacementService = mock(IdReplacementService.class);
+    private final InvitationSendService invitationSendService = mock(InvitationSendService.class);
     private final WorkProcessor processor = new WorkProcessor(workRepository, workQueue, raidServiceClient,
-            statusService, orcidWriter, idReplacementService, TestProperties.complete(), Clock.fixed(NOW, ZoneOffset.UTC));
+            statusService, orcidWriter, idReplacementService, invitationSendService, TestProperties.complete(),
+            Clock.fixed(NOW, ZoneOffset.UTC));
 
     private static WorkItem status(final int attempts) {
         return new WorkItem(Kind.STATUS, ID, 3, attempts);
@@ -183,6 +187,49 @@ class WorkProcessorTest {
     }
 
     @Nested
+    @DisplayName("Invitation send")
+    class InvitationSend {
+        private static final UUID INVITATION = UUID.fromString("5b0c6a43-6d55-4a1e-9a0e-2f4b7f0e1c11");
+        private final WorkItem item = new WorkItem(Kind.INVITATION_SEND, INVITATION.toString(), 1, 0);
+
+        @Test
+        @DisplayName("Sent (or nothing left to send): finished")
+        void sent() {
+            when(invitationSendService.sendWhenReady(INVITATION)).thenReturn(Optional.empty());
+
+            processor.process(item);
+
+            verify(workRepository).complete(item);
+            verify(workRepository, never()).postpone(any(), any());
+        }
+
+        @Test
+        @DisplayName("Landing page not live yet: postponed to the next check, not counted as a failure")
+        void postponed() {
+            final var next = NOW.plus(Duration.ofMinutes(15));
+            when(invitationSendService.sendWhenReady(INVITATION)).thenReturn(Optional.of(next));
+
+            processor.process(item);
+
+            verify(workRepository).postpone(item, next);
+            verify(workRepository, never()).complete(any());
+            verify(workRepository, never()).recordFailure(any(), any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("Unexpected failure (database unavailable): tried again later with the usual backoff, named by invitation id")
+        void unexpectedFailure(final CapturedOutput output) {
+            when(invitationSendService.sendWhenReady(INVITATION))
+                    .thenThrow(new DataAccessResourceFailureException("connection refused"));
+
+            processor.process(item);
+
+            verify(workRepository).recordFailure(eq(item), any(), eq(NOW), eq(NOW.plusSeconds(30)));
+            assertThat(output.getAll()).contains("INVITATION_SEND for invitation " + INVITATION + ": attempt 1 failed");
+        }
+    }
+
+    @Nested
     @DisplayName("iD replacement")
     class Replacement {
         private static final UUID INVITATION = UUID.fromString("3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f");
@@ -268,7 +315,7 @@ class WorkProcessorTest {
             final var properties = TestProperties.complete();
             properties.getWork().setMaxAttempts(1000);
             final var patient = new WorkProcessor(workRepository, workQueue, raidServiceClient, statusService,
-                    orcidWriter, idReplacementService, properties, Clock.fixed(NOW, ZoneOffset.UTC));
+                    orcidWriter, idReplacementService, invitationSendService, properties, Clock.fixed(NOW, ZoneOffset.UTC));
             when(raidServiceClient.findRaid(HANDLE)).thenThrow(new RaidApiUnavailableException("down"));
 
             patient.process(new WorkItem(Kind.RAID_SYNC, HANDLE, 1, 900));

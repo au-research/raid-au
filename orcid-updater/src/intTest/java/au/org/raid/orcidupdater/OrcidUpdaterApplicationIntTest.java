@@ -55,6 +55,7 @@ class OrcidUpdaterApplicationIntTest {
         registry.add("orcid-updater.api-key", () -> "int-test-api-key");
         registry.add("orcid-updater.app-base-url", () -> "http://localhost:7080");
         registry.add("orcid-updater.contact-email", () -> "privacy@example.org");
+        registry.add("orcid-updater.registration-agency-name", () -> "Example RA");
     }
 
     @Autowired

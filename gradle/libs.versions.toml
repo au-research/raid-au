@@ -58,6 +58,8 @@ jackson-databind = { group = "com.fasterxml.jackson.core", name = "jackson-datab
 jackson-dataformat-xml = { group = "com.fasterxml.jackson.dataformat", name = "jackson-dataformat-xml" }
 jackson-datatype-jsr310 = { group = "com.fasterxml.jackson.datatype", name = "jackson-datatype-jsr310" }
 jackson-annotations = { group = "com.fasterxml.jackson.core", name = "jackson-annotations" }
+# version from the Spring Boot BOM
+jmustache = { group = "com.samskivert", name = "jmustache" }
 jakarta-validation-api = { group = "jakarta.validation", name = "jakarta.validation-api", version.ref = "jakarta-validation-api" }
 flyway-core = { group = "org.flywaydb", name = "flyway-core", version.ref = "flyway-core" }
 flyway-postgresql = { group = "org.flywaydb", name = "flyway-database-postgresql", version.ref = "flyway-core" }

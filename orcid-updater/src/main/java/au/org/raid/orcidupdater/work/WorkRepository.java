@@ -14,7 +14,7 @@ import java.util.List;
 public class WorkRepository {
     private final JdbcClient jdbcClient;
 
-    public enum Kind { STATUS, RAID_SYNC, ID_REPLACEMENT }
+    public enum Kind { STATUS, RAID_SYNC, ID_REPLACEMENT, INVITATION_SEND }
 
     public record WorkItem(Kind kind, String key, int generation, int attempts) {
     }
@@ -107,11 +107,16 @@ public class WorkRepository {
     /**
      * Queues a status change for each unused invitation that has expired since the last call, so
      * the researcher's status drops back from AWAITING_AUTHENTICATION. Each expiry is queued once.
+     * An invitation that expires before its email could be sent is recorded as failed to send,
+     * so the status becomes AUTHENTICATION_FAILED.
      */
     public int requestStatusForExpiredInvitations(final Instant now) {
         return jdbcClient.sql("""
                         WITH expired AS (
-                            UPDATE invitation SET expiry_queued_at = :now
+                            UPDATE invitation
+                            SET expiry_queued_at = :now, email_encrypted = NULL,
+                                send_failed_at = COALESCE(send_failed_at,
+                                                          CASE WHEN sent_at IS NULL THEN CAST(:now AS timestamptz) END)
                             WHERE used_at IS NULL AND expiry_queued_at IS NULL AND expires_at <= :now
                             RETURNING orcid_id)
                         INSERT INTO work_item (kind, item_key, requested_at, next_attempt_at)
@@ -126,6 +131,25 @@ public class WorkRepository {
                         """)
                 .param("now", utc(now))
                 .update();
+    }
+
+    /**
+     * Not done yet, and not a failure: worked on again at {@code nextAttemptAt}, with the attempt
+     * count unchanged. A request made meanwhile wins and is due straight away.
+     */
+    public void postpone(final WorkItem item, final Instant nextAttemptAt) {
+        final var updated = jdbcClient.sql("""
+                        UPDATE work_item SET next_attempt_at = :nextAttemptAt, claimed_until = NULL
+                        WHERE kind = :kind AND item_key = :key AND generation = :generation
+                        """)
+                .param("kind", item.kind().name())
+                .param("key", item.key())
+                .param("generation", item.generation())
+                .param("nextAttemptAt", utc(nextAttemptAt))
+                .update();
+        if (updated == 0) {
+            release(item);
+        }
     }
 
     private void release(final WorkItem item) {

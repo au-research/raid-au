@@ -2,6 +2,8 @@ package au.org.raid.orcidupdater.config;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.ParameterizedTest;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.context.ConfigurationPropertiesAutoConfiguration;
 import org.springframework.boot.autoconfigure.validation.ValidationAutoConfiguration;
@@ -40,7 +42,8 @@ class OrcidUpdaterPropertiesTest {
             "orcid-updater.link-encryption-key=link-key-value-of-at-least-32-chars",
             "orcid-updater.api-key=api-key-value",
             "orcid-updater.app-base-url=https://app.example.org",
-            "orcid-updater.contact-email=privacy@example.org");
+            "orcid-updater.contact-email=privacy@example.org",
+            "orcid-updater.registration-agency-name=Example RA");
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withConfiguration(AutoConfigurations.of(
@@ -78,7 +81,79 @@ class OrcidUpdaterPropertiesTest {
             assertThat(properties.getWork().isEnabled()).isTrue();
             assertThat(properties.getWork().getMaxAttempts()).isEqualTo(5);
             assertThat(properties.getWork().getInitialBackoff()).isEqualTo(Duration.ofSeconds(30));
+            final var landingPage = properties.getInvitation().getLandingPage();
+            assertThat(landingPage.getBaseUrl()).isEqualTo("https://raid.org/");
+            assertThat(landingPage.getCheckInterval()).isEqualTo(Duration.ofMinutes(15));
+            assertThat(landingPage.getWaitLimit()).isEqualTo(Duration.ofHours(3));
+            assertThat(landingPage.getRequestTimeout()).isEqualTo(Duration.ofSeconds(10));
+            assertThat(properties.getInvitation().getSendRetryInterval()).isEqualTo(Duration.ofMinutes(15));
+            assertThat(properties.getInvitation().getAlertThreshold()).isEqualTo(5);
+            final var email = properties.getInvitation().getEmail();
+            assertThat(email.getTemplateDir()).isNull();
+            assertThat(email.getLogoUrl()).isNull();
+            assertThat(email.getMainColour()).isEqualTo("#1F2937");
+            assertThat(email.getFooter()).isNull();
+            assertThat(properties.getMail().getBounceAddress()).isNull();
+            final var bounce = properties.getBounce();
+            assertThat(bounce.isEnabled()).isFalse();
+            assertThat(bounce.getImapPort()).isEqualTo(993);
+            assertThat(bounce.isImapSsl()).isTrue();
+            assertThat(bounce.getFolder()).isEqualTo("INBOX");
+            assertThat(bounce.getPollInterval()).isEqualTo(Duration.ofMinutes(5));
+            assertThat(bounce.getBatchSize()).isEqualTo(50);
         });
+    }
+
+    @Test
+    @DisplayName("Bounce mailbox host set without its login: startup fails, naming both settings")
+    void bounceLoginRequired() {
+        runner.withPropertyValues(COMPLETE.toArray(String[]::new))
+                .withPropertyValues("orcid-updater.bounce.imap-host=imap.example.org",
+                        "orcid-updater.bounce.imap-username=bounces")
+                .run(context -> {
+                    assertThat(context).hasFailed();
+                    assertThat(failureMessage(context.getStartupFailure()))
+                            .contains("imap-username and imap-password are required");
+                });
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "orcid-updater.invitation.email.main-colour=blue, invitation.email.mainColour",
+            "orcid-updater.invitation.email.main-colour=#12345, invitation.email.mainColour",
+            "orcid-updater.invitation.email.main-colour=, invitation.email.mainColour",
+            "orcid-updater.invitation.email.logo-url=http://ra.example.org/logo.png, invitation.email.logoUrl",
+            "orcid-updater.invitation.email.logo-url=javascript:alert(1), invitation.email.logoUrl"})
+    @DisplayName("A main colour that is not #RRGGBB, or a logo URL that is not https, is refused at startup")
+    void emailBrandingChecked(final String setting, final String named) {
+        runner.withPropertyValues(COMPLETE.toArray(String[]::new))
+                .withPropertyValues(setting)
+                .run(context -> {
+                    assertThat(context).hasFailed();
+                    assertThat(failureMessage(context.getStartupFailure())).contains(named);
+                });
+    }
+
+    @Test
+    @DisplayName("An alert threshold below 1 is refused at startup")
+    void alertThresholdAtLeastOne() {
+        runner.withPropertyValues(COMPLETE.toArray(String[]::new))
+                .withPropertyValues("orcid-updater.invitation.alert-threshold=0")
+                .run(context -> {
+                    assertThat(context).hasFailed();
+                    assertThat(failureMessage(context.getStartupFailure())).contains("invitation.alertThreshold");
+                });
+    }
+
+    @Test
+    @DisplayName("A blank landing page base URL is refused at startup")
+    void blankLandingPageBase() {
+        runner.withPropertyValues(COMPLETE.toArray(String[]::new))
+                .withPropertyValues("orcid-updater.invitation.landing-page.base-url= ")
+                .run(context -> {
+                    assertThat(context).hasFailed();
+                    assertThat(failureMessage(context.getStartupFailure())).contains("invitation.landingPage.baseUrl");
+                });
     }
 
     @Test
@@ -114,7 +189,8 @@ class OrcidUpdaterPropertiesTest {
             assertThat(failureMessage(context.getStartupFailure())).contains(
                     "orcid.clientId", "orcid.clientSecret", "orcid.clientName", "orcid.baseUrl",
                     "orcid.apiUrl", "raidApi.baseUrl", "keycloak.issuerUri", "mail.host", "mail.from",
-                    "emailHashSecret", "tokenEncryptionKey", "linkEncryptionKey", "apiKey", "appBaseUrl", "contactEmail");
+                    "emailHashSecret", "tokenEncryptionKey", "linkEncryptionKey", "apiKey", "appBaseUrl", "contactEmail",
+                    "registrationAgencyName");
         });
     }
 
@@ -148,6 +224,25 @@ class OrcidUpdaterPropertiesTest {
             environment.put(parts[0].replace('.', '_').replace('-', '_').toUpperCase(), parts[1]);
         });
         environment.put("ORCID_UPDATER_INVITATION_EXPIRY", "7d");
+        environment.put("ORCID_UPDATER_INVITATION_LANDING_PAGE_BASE_URL", "https://pages.example.org/");
+        environment.put("ORCID_UPDATER_INVITATION_LANDING_PAGE_CHECK_INTERVAL", "5m");
+        environment.put("ORCID_UPDATER_INVITATION_LANDING_PAGE_WAIT_LIMIT", "6h");
+        environment.put("ORCID_UPDATER_INVITATION_LANDING_PAGE_REQUEST_TIMEOUT", "20s");
+        environment.put("ORCID_UPDATER_INVITATION_SEND_RETRY_INTERVAL", "30m");
+        environment.put("ORCID_UPDATER_INVITATION_ALERT_THRESHOLD", "3");
+        environment.put("ORCID_UPDATER_INVITATION_EMAIL_TEMPLATE_DIR", "/etc/orcid-updater/email");
+        environment.put("ORCID_UPDATER_INVITATION_EMAIL_LOGO_URL", "https://ra.example.org/logo.png");
+        environment.put("ORCID_UPDATER_INVITATION_EMAIL_MAIN_COLOUR", "#004B87");
+        environment.put("ORCID_UPDATER_INVITATION_EMAIL_FOOTER", "Example RA, Canberra");
+        environment.put("ORCID_UPDATER_MAIL_BOUNCE_ADDRESS", "bounces@example.org");
+        environment.put("ORCID_UPDATER_BOUNCE_IMAP_HOST", "imap.example.org");
+        environment.put("ORCID_UPDATER_BOUNCE_IMAP_PORT", "1993");
+        environment.put("ORCID_UPDATER_BOUNCE_IMAP_USERNAME", "bounces");
+        environment.put("ORCID_UPDATER_BOUNCE_IMAP_PASSWORD", "bounce-password-value");
+        environment.put("ORCID_UPDATER_BOUNCE_IMAP_SSL", "false");
+        environment.put("ORCID_UPDATER_BOUNCE_FOLDER", "Bounces");
+        environment.put("ORCID_UPDATER_BOUNCE_POLL_INTERVAL", "1m");
+        environment.put("ORCID_UPDATER_BOUNCE_BATCH_SIZE", "10");
         environment.put("ORCID_UPDATER_RAID_API_CLIENT_ID", "orcid-updater-raid-au");
         environment.put("ORCID_UPDATER_WORK_ENABLED", "false");
         environment.put("ORCID_UPDATER_WORK_POLL_INTERVAL", "10s");
@@ -164,6 +259,29 @@ class OrcidUpdaterPropertiesTest {
                     assertThat(properties.getOrcid().getClientId()).isEqualTo("APP-TEST");
                     assertThat(properties.getEmailHashSecret()).isEqualTo("hash-secret-value");
                     assertThat(properties.getInvitation().getExpiry()).isEqualTo(Duration.ofDays(7));
+                    final var landingPage = properties.getInvitation().getLandingPage();
+                    assertThat(landingPage.getBaseUrl()).isEqualTo("https://pages.example.org/");
+                    assertThat(landingPage.getCheckInterval()).isEqualTo(Duration.ofMinutes(5));
+                    assertThat(landingPage.getWaitLimit()).isEqualTo(Duration.ofHours(6));
+                    assertThat(landingPage.getRequestTimeout()).isEqualTo(Duration.ofSeconds(20));
+                    assertThat(properties.getInvitation().getSendRetryInterval()).isEqualTo(Duration.ofMinutes(30));
+                    assertThat(properties.getInvitation().getAlertThreshold()).isEqualTo(3);
+                    assertThat(properties.getRegistrationAgencyName()).isEqualTo("Example RA");
+                    final var email = properties.getInvitation().getEmail();
+                    assertThat(email.getTemplateDir()).isEqualTo("/etc/orcid-updater/email");
+                    assertThat(email.getLogoUrl()).isEqualTo("https://ra.example.org/logo.png");
+                    assertThat(email.getMainColour()).isEqualTo("#004B87");
+                    assertThat(email.getFooter()).isEqualTo("Example RA, Canberra");
+                    assertThat(properties.getMail().getBounceAddress()).isEqualTo("bounces@example.org");
+                    final var bounce = properties.getBounce();
+                    assertThat(bounce.getImapHost()).isEqualTo("imap.example.org");
+                    assertThat(bounce.getImapPort()).isEqualTo(1993);
+                    assertThat(bounce.getImapUsername()).isEqualTo("bounces");
+                    assertThat(bounce.getImapPassword()).isEqualTo("bounce-password-value");
+                    assertThat(bounce.isImapSsl()).isFalse();
+                    assertThat(bounce.getFolder()).isEqualTo("Bounces");
+                    assertThat(bounce.getPollInterval()).isEqualTo(Duration.ofMinutes(1));
+                    assertThat(bounce.getBatchSize()).isEqualTo(10);
                     assertThat(properties.getRaidApi().getClientId()).isEqualTo("orcid-updater-raid-au");
                     final var work = properties.getWork();
                     assertThat(work.isEnabled()).isFalse();

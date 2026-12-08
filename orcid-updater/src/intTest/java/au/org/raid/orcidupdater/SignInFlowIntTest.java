@@ -58,7 +58,7 @@ class SignInFlowIntTest {
     private static final String OTHER_ID = "https://sandbox.orcid.org/0000-0001-5109-3700";
     private static final String EMAIL = "researcher@example.edu";
     private static final RaidSummary RAID = new RaidSummary("10.82841/86bf1b6c", "Coral reef resilience",
-            "Reef Research Institute", List.of(TYPED_ID));
+            "Reef Research Institute", List.of(TYPED_ID), "https://raid.org/" + "10.82841/86bf1b6c", true);
 
     @Container
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16.8")
@@ -84,6 +84,7 @@ class SignInFlowIntTest {
         registry.add("orcid-updater.api-key", () -> "int-test-api-key");
         registry.add("orcid-updater.app-base-url", () -> "https://app.example.org");
         registry.add("orcid-updater.contact-email", () -> "privacy@example.org");
+        registry.add("orcid-updater.registration-agency-name", () -> "Example RA");
         // these tests drive the work queue themselves, or not at all
         registry.add("orcid-updater.work.enabled", () -> "false");
     }
@@ -124,7 +125,7 @@ class SignInFlowIntTest {
     private String invite(final String orcidId, final String email) {
         final var token = InvitationLinkToken.issue(emailHasher.hash(email), linkCipher);
         final var now = Instant.now();
-        invitationRepository.insert(UUID.randomUUID(), token.lookupHash(), orcidId, RAID, now, now.plus(Duration.ofDays(14)));
+        InvitationFixtures.insertSent(invitationRepository, UUID.randomUUID(), token.lookupHash(), orcidId, RAID, now, now.plus(Duration.ofDays(14)));
         return token.encode();
     }
 

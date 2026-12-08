@@ -95,6 +95,7 @@ class WorkQueueIntTest {
         registry.add("orcid-updater.api-key", () -> "int-test-api-key");
         registry.add("orcid-updater.app-base-url", () -> "https://app.example.org");
         registry.add("orcid-updater.contact-email", () -> "privacy@example.org");
+        registry.add("orcid-updater.registration-agency-name", () -> "Example RA");
         // the tests call the processor themselves
         registry.add("orcid-updater.work.enabled", () -> "false");
     }
@@ -160,8 +161,8 @@ class WorkQueueIntTest {
 
     private UUID invite(final String orcidId, final Instant expiresAt) {
         final var id = UUID.randomUUID();
-        invitationRepository.insert(id, UUID.randomUUID().toString().getBytes(), orcidId,
-                new RaidSummary(HANDLE, "Coral reef resilience", "Reef Research Institute", List.of(orcidId)),
+        InvitationFixtures.insertSent(invitationRepository, id, UUID.randomUUID().toString().getBytes(), orcidId,
+                new RaidSummary(HANDLE, "Coral reef resilience", "Reef Research Institute", List.of(orcidId), "https://raid.org/" + HANDLE, true),
                 expiresAt.minus(Duration.ofDays(14)), expiresAt);
         return id;
     }

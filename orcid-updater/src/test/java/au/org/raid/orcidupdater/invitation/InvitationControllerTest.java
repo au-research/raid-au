@@ -52,7 +52,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "orcid-updater.link-encryption-key=test-link-encryption-key-32-chars",
         "orcid-updater.api-key=test-api-key",
         "orcid-updater.app-base-url=http://localhost:7080",
-        "orcid-updater.contact-email=privacy@example.org"})
+        "orcid-updater.contact-email=privacy@example.org",
+        "orcid-updater.registration-agency-name=Example RA"})
 @DisplayName("InvitationController")
 class InvitationControllerTest {
     private static final String HANDLE = "10.82841/86bf1b6c";
@@ -89,13 +90,13 @@ class InvitationControllerTest {
     @DisplayName("Passes the request and the minter's own token to the service and returns its answer")
     void registers() throws Exception {
         when(invitationService.register(any(), eq("minter-token"))).thenReturn(new InvitationResponse(
-                ORCID_ID, ContributorStatus.AWAITING_AUTHENTICATION, true, Instant.parse("2026-11-09T01:00:00Z")));
+                ORCID_ID, ContributorStatus.AWAITING_AUTHENTICATION, false, Instant.parse("2026-11-09T01:00:00Z")));
 
         postValid()
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.contributorId").value(ORCID_ID))
                 .andExpect(jsonPath("$.status").value("AWAITING_AUTHENTICATION"))
-                .andExpect(jsonPath("$.emailSent").value(true))
+                .andExpect(jsonPath("$.emailQueued").value(false))
                 .andExpect(jsonPath("$.expiresAt").value("2026-11-09T01:00:00Z"));
 
         verify(invitationService).register(new InvitationRequest(HANDLE, ORCID_ID, EMAIL), "minter-token");
@@ -150,10 +151,15 @@ class InvitationControllerTest {
     }
 
     @Test
-    @DisplayName("Email not sent: 502 EMAIL_DELIVERY_FAILED")
-    void emailFailed() throws Exception {
-        when(invitationService.register(any(), any())).thenThrow(new EmailDeliveryException("not sent", null));
-        postValid().andExpect(status().isBadGateway()).andExpect(jsonPath("$.code").value("EMAIL_DELIVERY_FAILED"));
+    @DisplayName("Email queued: no expiry until it is sent")
+    void queued() throws Exception {
+        when(invitationService.register(any(), eq("minter-token"))).thenReturn(new InvitationResponse(
+                ORCID_ID, ContributorStatus.AWAITING_AUTHENTICATION, true, null));
+
+        postValid()
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.emailQueued").value(true))
+                .andExpect(jsonPath("$.expiresAt").value(org.hamcrest.Matchers.nullValue()));
     }
 
     @Test

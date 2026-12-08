@@ -55,7 +55,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "orcid-updater.link-encryption-key=test-link-encryption-key-32-chars",
         "orcid-updater.api-key=test-api-key",
         "orcid-updater.app-base-url=http://localhost:7080",
-        "orcid-updater.contact-email=privacy@example.org"})
+        "orcid-updater.contact-email=privacy@example.org",
+        "orcid-updater.registration-agency-name=Example RA"})
 @DisplayName("SignInController")
 class SignInControllerTest {
     private static final String TOKEN = "random-part.sealed-part";
@@ -87,6 +88,7 @@ class SignInControllerTest {
                 .andExpect(jsonPath("$.raidTitle").value("Coral reef resilience"))
                 .andExpect(jsonPath("$.servicePointName").value("Reef Research Institute"))
                 .andExpect(jsonPath("$.clientName").value("ARDC RAiD Service"))
+                .andExpect(jsonPath("$.registrationAgencyName").value("Example RA"))
                 .andExpect(jsonPath("$.contactEmail").value("privacy@example.org"))
                 .andExpect(jsonPath("$.expiresAt").value("2026-11-09T01:00:00Z"))
                 .andReturn().getResponse().getContentAsString();
