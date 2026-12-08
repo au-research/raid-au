@@ -225,4 +225,20 @@ class SignInControllerTest {
 
         assertThat(body).doesNotContain("503");
     }
+
+    @Test
+    @DisplayName("ORCID unreachable: the researcher gets the same 502 detail, without the network cause")
+    void orcidUnreachable() throws Exception {
+        when(signInService.completeSignIn(any(), any(), any()))
+                .thenThrow(new OrcidSignInFailedException("ORCID token exchange failed: SocketException: Connection reset"));
+
+        final var body = mockMvc.perform(post("/authentications").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"state\":\"s\",\"code\":\"c\"}"))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value("ORCID_SIGN_IN_FAILED"))
+                .andExpect(jsonPath("$.detail").value("ORCID could not complete the sign-in."))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(body).doesNotContain("SocketException").doesNotContain("Connection reset");
+    }
 }

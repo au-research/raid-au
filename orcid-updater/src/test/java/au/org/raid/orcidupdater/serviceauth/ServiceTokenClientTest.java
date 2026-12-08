@@ -176,7 +176,9 @@ class ServiceTokenClientTest {
         server.expect(requestTo(TOKEN_URL)).andRespond(withException(new IOException("refused")));
         server.expect(requestTo(TOKEN_URL)).andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
 
-        assertThatThrownBy(() -> client.accessToken()).isInstanceOf(ServiceTokenException.class);
+        assertThatThrownBy(() -> client.accessToken()).isInstanceOf(ServiceTokenException.class)
+                .hasMessage("Keycloak unreachable for the updater's token request: IOException: refused")
+                .hasMessageNotContaining("client_assertion");
         assertThatThrownBy(() -> client.accessToken()).isInstanceOf(ServiceTokenException.class)
                 .hasMessageContaining("no access token");
     }
