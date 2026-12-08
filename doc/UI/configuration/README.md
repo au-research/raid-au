@@ -4,7 +4,7 @@ This page lists every setting in `app-config.json` for the two front-end applica
 
 - [Web app deployment guide](../raid-agency-app/DEPLOYMENT.md)
 - [Landing pages guide](../raid-agency-app-static/DOCUMENTATION.md)
-- Starting files: [web app template](../../../raid-agency-app/app-config-examples/app-config.template.json), [web app ARDC example](../../../raid-agency-app/app-config-examples/app-config.ardc.example.json) and [landing pages template](../../../raid-agency-app-static/app-config.template.json)
+- Starting files: [web app template](../../../raid-agency-app/app-config-examples/app-config.template.json), [web app ARDC example](../../../raid-agency-app/app-config-examples/app-config.ardc.example.json), [landing pages template](../../../raid-agency-app-static/app-config.template.json) and [landing pages ARDC example](../../../raid-agency-app-static/app-config.ardc.example.json)
 
 Each application has its own `app-config.json`. They are separate files with different settings.
 

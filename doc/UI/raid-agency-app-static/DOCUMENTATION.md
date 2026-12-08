@@ -206,7 +206,7 @@ Non-secret configuration lives in `public/app-config.json`. The build reads the 
 | `header.topBar.show` | `false` | `true` shows the ARDC mega-menu above the navbar and loads its script from ardc.edu.au |
 | `header.topBar.height` | empty | The height of the RAiD logo in the navbar, for example `"55px"` |
 
-**To run the site without any ARDC header or footer**, leave `header.topBar.show` as `false` and leave `footer.variant` out (or set it to `generic`). The footer then shows only your links and your support and contact addresses. To hide the footer completely, set `footer.show` to `false`. `app-config.template.json` is set up this way. The committed `public/app-config.json` is ARDC's demo environment: it has `header.topBar.show` set to `true` and `footer.variant` set to `ardc`.
+**To run the site without any ARDC header or footer**, leave `header.topBar.show` as `false` and leave `footer.variant` out (or set it to `generic`). The footer then shows only your links and your support and contact addresses. To hide the footer completely, set `footer.show` to `false`. `app-config.template.json` and the committed `public/app-config.json` (a local development file) are set up this way. ARDC's settings, with `header.topBar.show` set to `true` and `footer.variant` set to `ardc`, are in [app-config.ardc.example.json](../../../raid-agency-app-static/app-config.ardc.example.json). It is the ARDC demo environment, so change the addresses for other ARDC environments.
 
 **Moving an existing site.** A site that had `footer.show` set to `true` used to get the ARDC footer. It now gets the generic one, so an ARDC environment must add `"variant": "ardc"` to its `footer` section. Every site must also add `supportEmail`, or the build stops.
 
