@@ -9,7 +9,6 @@ const mockValidConfig = {
   supportEmail: "contact@raid.org",
   googleAnalytics: { measurementId: "G-123", measurementIdDemo: "G-456" },
   services: {
-    orcid: "https://orcid.test.raid.org.au",
     staticProd: "https://static.prod.raid.org.au",
     staticBase: "https://static.{env}.raid.org.au",
   },
@@ -179,12 +178,23 @@ describe("loadConfig", () => {
 
   describe("warning fields", () => {
     it("returns missing warning fields instead of throwing", async () => {
-      const { services: { orcid: _, ...servicesWithoutOrcid }, ...rest } = mockValidConfig;
-      vi.stubGlobal("fetch", mockFetch({ ...rest, services: servicesWithoutOrcid }));
+      const { services: { staticBase: _, ...servicesWithoutStaticBase }, ...rest } = mockValidConfig;
+      vi.stubGlobal("fetch", mockFetch({ ...rest, services: servicesWithoutStaticBase }));
 
       const { issues } = await loadConfig();
 
-      expect(issues).toEqual({ missing: ["services.orcid"], invalid: [] });
+      expect(issues).toEqual({ missing: ["services.staticBase"], invalid: [] });
+    });
+
+    it("ignores a leftover services.orcid from an older app-config.json", async () => {
+      vi.stubGlobal("fetch", mockFetch({
+        ...mockValidConfig,
+        services: { ...mockValidConfig.services, orcid: "https://orcid.test.raid.org.au" },
+      }));
+
+      const { issues } = await loadConfig();
+
+      expect(issues).toEqual({ missing: [], invalid: [] });
     });
 
     it("returns missing ORCID text fields when the app block is absent", async () => {
