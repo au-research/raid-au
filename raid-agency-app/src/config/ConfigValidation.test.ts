@@ -7,7 +7,6 @@ const completeConfig = {
   environment: "demo",
   supportEmail: "support@example.org",
   services: {
-    orcid: "https://orcid.example.org",
     staticProd: "https://static.prod.example.org",
     staticBase: "https://static.{env}.example.org",
   },
@@ -67,7 +66,6 @@ describe("validateConfig", () => {
     ]);
     expect(result.warning.missing).toEqual([
       "supportEmail",
-      "services.orcid",
       "services.staticProd",
       "services.staticBase",
       "app.orcid.placeholder",
