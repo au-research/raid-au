@@ -5,8 +5,14 @@
  *   1. public/app-config.json  (explicit runtime config)
  *   2. environment variables   (backwards-compat / CI overrides)
  *
- * siteUrl is intentionally excluded — only astro.config.mjs needs it and
- * reads it directly from public/app-config.json.
+ * The file wins even when an environment variable is also set, so a variable
+ * can never correct a wrong value in the file. The build logs which source
+ * each endpoint and client setting came from, and warns when they differ
+ * (see configSources.js).
+ *
+ * siteUrl is file-only, like appUrl: astro.config.mjs and the related RAiD
+ * links read it from public/app-config.json, so an env var would pass
+ * validation without ever reaching the pages.
  *
  * Secrets (IAM_CLIENT_SECRET, RAID_DUMPER_CLIENT_SECRET) are ALWAYS
  * sourced from environment variables only — never from the JSON file.
@@ -19,6 +25,7 @@
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import { config as dotenvConfig } from 'dotenv';
+import { configSummaryLines } from './configSources.js';
 
 dotenvConfig();
 
@@ -44,6 +51,18 @@ export function loadAppConfig() {
     // File only: the Astro pages read appUrl from public/app-config.json, so an
     // env var would pass validation without ever reaching the landing pages.
     appUrl:             fileConfig.appUrl,
+    // File only, for the same reason. A blank value counts as missing.
+    siteUrl:            typeof fileConfig.siteUrl === 'string' && fileConfig.siteUrl.trim() !== ''
+                          ? fileConfig.siteUrl.trim()
+                          : undefined,
+    // File only, for the same reason. A blank value counts as missing.
+    supportEmail:       typeof fileConfig.supportEmail === 'string' && fileConfig.supportEmail.trim() !== ''
+                          ? fileConfig.supportEmail.trim()
+                          : undefined,
+
+    // Log lines that show which values the build uses and where each came from,
+    // and warn when an environment variable is ignored because the file differs.
+    configSummary: configSummaryLines(fileConfig, process.env),
 
     // Secrets: env var ONLY — never stored in the JSON file
     iamClientSecret:        process.env.IAM_CLIENT_SECRET,
