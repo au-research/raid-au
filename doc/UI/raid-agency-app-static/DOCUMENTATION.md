@@ -133,8 +133,11 @@ The application uses several techniques to optimize performance:
 ### Common Issues
 
 1. **Missing settings or authentication failures**: The build names every required setting that is missing. Check that `apiEndpoint`, `iamEndpoint`, `iamClientId`, `raidEnv`, `appUrl` and `supportEmail` are set in `public/app-config.json` and that `IAM_CLIENT_SECRET` is set as an environment variable
-2. **Build Errors**: Check the data format and TypeScript errors
-3. **Component Errors**: Verify component props and data structure
+2. **`unauthorized_client` or `HTTP 401` from Keycloak**: The build asks for a token as `static-page-client` (and as the dumper client for embargoed RAiDs). The error names the server and the client it used, for example `Token request to https://iam.test.raid.org.au/... as client 'static-page-client' failed`. Check that the server is the right one for the environment and that the secret belongs to that server's client. The start of the build log lists `iamEndpoint`, `iamClientId`, `raidDumperClientId`, `raidEnv` and `apiEndpoint` with the source of each value
+3. **A warning that an environment variable is ignored**: `public/app-config.json` takes precedence over environment variables such as `IAM_ENDPOINT`. If both are set and differ, the build warns, and the file's value is the one used. Make the file hold the right value, or remove it from the file so the variable applies
+4. **`HTTP 403` when fetching RAiDs**: The token was accepted, but the client lacks permission. `/raid/all-public` needs the `raid-dumper` role on the `static-page-client` service account in that environment's Keycloak
+5. **Build Errors**: Check the data format and TypeScript errors
+6. **Component Errors**: Verify component props and data structure
 
 ### Debugging Tips
 

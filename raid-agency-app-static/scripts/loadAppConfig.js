@@ -5,6 +5,11 @@
  *   1. public/app-config.json  (explicit runtime config)
  *   2. environment variables   (backwards-compat / CI overrides)
  *
+ * The file wins even when an environment variable is also set, so a variable
+ * can never correct a wrong value in the file. The build logs which source
+ * each endpoint and client setting came from, and warns when they differ
+ * (see configSources.js).
+ *
  * siteUrl is file-only, like appUrl: astro.config.mjs and the related RAiD
  * links read it from public/app-config.json, so an env var would pass
  * validation without ever reaching the pages.
@@ -20,6 +25,7 @@
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import { config as dotenvConfig } from 'dotenv';
+import { configSummaryLines } from './configSources.js';
 
 dotenvConfig();
 
@@ -53,6 +59,10 @@ export function loadAppConfig() {
     supportEmail:       typeof fileConfig.supportEmail === 'string' && fileConfig.supportEmail.trim() !== ''
                           ? fileConfig.supportEmail.trim()
                           : undefined,
+
+    // Log lines that show which values the build uses and where each came from,
+    // and warn when an environment variable is ignored because the file differs.
+    configSummary: configSummaryLines(fileConfig, process.env),
 
     // Secrets: env var ONLY — never stored in the JSON file
     iamClientSecret:        process.env.IAM_CLIENT_SECRET,
