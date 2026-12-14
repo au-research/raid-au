@@ -8,7 +8,6 @@ const mockConfig: RuntimeConfig = {
   supportEmail: "contact@raid.org",
   googleAnalytics: {},
   services: {
-    orcid: "https://orcid.test.raid.org.au",
     invite: "https://invite.test.raid.org.au",
     staticProd: "https://static.prod.raid.org.au",
     staticBase: "https://static.{env}.raid.org.au",

@@ -45,13 +45,13 @@ test.describe("Configuration issues", () => {
   test.describe("warning", () => {
     test("shows the warning banner under the header for a signed-in user", async ({ page }) => {
       await patchAppConfig(page, (config) => {
-        delete config.services.orcid;
+        delete config.services.staticBase;
       });
 
       await page.goto("/raids");
 
       const banner = page.getByRole("status").filter({ hasText: "Some configuration is missing" });
-      await expect(banner).toContainText("services.orcid");
+      await expect(banner).toContainText("services.staticBase");
       await expect(page.getByTestId("app-nav-bar")).toBeVisible();
     });
 
@@ -59,12 +59,12 @@ test.describe("Configuration issues", () => {
       const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
       const page = await context.newPage();
       await patchAppConfig(page, (config) => {
-        delete config.services.orcid;
+        delete config.services.staticBase;
       });
 
       await page.goto("/login");
 
-      await expect(page.getByRole("status").filter({ hasText: "services.orcid" })).toBeVisible();
+      await expect(page.getByRole("status").filter({ hasText: "services.staticBase" })).toBeVisible();
       await expect(page.getByRole("button", { name: "Continue to log in" })).toBeVisible();
 
       await context.close();

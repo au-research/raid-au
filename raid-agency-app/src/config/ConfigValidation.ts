@@ -23,7 +23,6 @@ export const CONFIG_FIELD_RULES: readonly FieldRule[] = [
   { path: "apiBaseUrl", level: "blocking", check: "url" },
   { path: "environment", level: "blocking", check: "text" },
   { path: "supportEmail", level: "warning", check: "text" },
-  { path: "services.orcid", level: "warning", check: "url" },
   { path: "services.staticProd", level: "warning", check: "url" },
   { path: "services.staticBase", level: "warning", check: "url" },
   { path: "app.orcid.placeholder", level: "warning", check: "text" },

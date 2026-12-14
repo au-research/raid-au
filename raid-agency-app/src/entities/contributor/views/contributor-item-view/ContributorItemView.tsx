@@ -16,12 +16,9 @@ interface ContributorWithStatus extends Contributor {
 const ContributorItemView = memo(
   ({
     contributor,
-    orcidData,
     i,
   }: {
     contributor: ContributorWithStatus;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    orcidData?: any;
     i: number;
   }) => {
     // Bug fix: ORCID's authenticated/unauthenticated icon and status text
@@ -29,9 +26,7 @@ const ContributorItemView = memo(
     // showing them for an ISNI contributor is meaningless/misleading.
     const isIsni = contributor.schemaUri === ISNI_SCHEMA_URI;
 
-    // RAID-920: resolve the contributor's display name live - the "Name"
-    // field below isn't just the dead orcidData prop (its real fetch is
-    // commented out in ContributorsView, independent of this).
+    // Resolve the contributor's display name live.
     const resolvedName = useResolvedContributorName(contributor.id, isIsni);
 
     return (
@@ -40,7 +35,7 @@ const ContributorItemView = memo(
 
         {!isIsni && (
           <Stack direction="row" alignItems="center" gap={1}>
-            <OrcidButton contributor={contributor} orcidData={orcidData} />
+            <OrcidButton contributor={contributor} />
           </Stack>
         )}
 

@@ -62,11 +62,11 @@ describe("AppNavBar config warnings", () => {
   });
 
   it("shows the warning banner directly under the header when signed out", () => {
-    renderNavBar({ missing: ["services.orcid"], invalid: [] });
+    renderNavBar({ missing: ["services.staticBase"], invalid: [] });
 
     const banner = screen.getByRole("status");
     const stack = screen.getByTestId("app-nav-bar").nextElementSibling;
-    expect(banner).toHaveTextContent("Some configuration is missing: services.orcid.");
+    expect(banner).toHaveTextContent("Some configuration is missing: services.staticBase.");
     expect(stack).toHaveClass("notification-banner-stack");
     expect(stack?.children).toHaveLength(1);
     expect(stack?.firstElementChild).toBe(banner);
@@ -75,7 +75,7 @@ describe("AppNavBar config warnings", () => {
   it("stacks the warning banner after the non-production banner when signed in", () => {
     mockKeycloak.authenticated = true;
 
-    renderNavBar({ missing: ["services.orcid"], invalid: [] });
+    renderNavBar({ missing: ["services.staticBase"], invalid: [] });
 
     const stack = screen.getByTestId("app-nav-bar").nextElementSibling;
     const nonProduction = screen.getByText(/This is not a production system/).closest(".notification-banner");

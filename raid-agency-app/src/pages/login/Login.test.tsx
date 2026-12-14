@@ -41,7 +41,7 @@ describe("Login", () => {
   });
 
   it("pauses with the header and a continue button when the config has warnings", () => {
-    renderLogin({ missing: ["services.orcid"], invalid: [] });
+    renderLogin({ missing: ["services.staticBase"], invalid: [] });
 
     expect(mockLogin).not.toHaveBeenCalled();
     expect(screen.getByTestId("app-nav-bar")).toBeInTheDocument();
@@ -49,7 +49,7 @@ describe("Login", () => {
   });
 
   it("continues to Keycloak with the same redirect when the button is clicked", () => {
-    renderLogin({ missing: ["services.orcid"], invalid: [] });
+    renderLogin({ missing: ["services.staticBase"], invalid: [] });
 
     fireEvent.click(screen.getByRole("button", { name: "Continue to log in" }));
 
@@ -61,7 +61,7 @@ describe("Login", () => {
   it("does not pause an already logged-in user", () => {
     mockKeycloak.authenticated = true;
 
-    renderLogin({ missing: ["services.orcid"], invalid: [] });
+    renderLogin({ missing: ["services.staticBase"], invalid: [] });
 
     expect(screen.queryByRole("button", { name: "Continue to log in" })).not.toBeInTheDocument();
   });

@@ -16,7 +16,6 @@ export interface RuntimeConfig {
     measurementIdDemo?: string;
   };
   services: {
-    orcid?: string;
     invite?: string;
     staticProd?: string;
     staticBase?: string;
