@@ -10,7 +10,7 @@ API service (`api-svc`) only. Keycloak configuration is described in
 Two things are referred to throughout:
 
 - **raid.org** is the registration authority. It operates the services shared by
-  all registration agencies, such as the ORCID integration.
+  all registration agencies.
 - **RAiD AU** is the Australian registration agency. It is one agency among
   several, with no special status in the deployment model.
 
@@ -290,9 +290,12 @@ configuration.
 
 ### ORCID integration
 
-The ORCID integration is a shared service operated by raid.org on behalf of all
-registration agencies. Agencies do not deploy their own copy, and do not need
-their own ORCID member credentials for it.
+The ORCID integration is the agency's own
+[ORCID updater](../../orcid-updater/README.md), which writes RAiDs to
+contributors' ORCID records. Each agency that turns the integration on runs its
+own updater, with its own ORCID member API client. raid.org no longer runs a
+shared ORCID integration. How the API, app and updater work together is set out
+in [How the RAiD app, API, ORCID updater and ORCID communicate](../architecture/orcid-updater-communication.md).
 
 | Property | Description |
 | --- | --- |
@@ -309,15 +312,18 @@ Disabling the integration does not stop the API calling ORCID. The API still
 checks every contributor's ORCID iD against ORCID's own API, using
 `raid.orcid-client.*`. See [ORCID iD lookups](#orcid-id-lookups).
 
-**With the integration enabled**, the API looks up each contributor's status
-from the integration host. After every mint, update and patch commits, it sends
+**With the integration enabled**, after every mint, update and patch commits, the API sends
 the RAiD's handle to the agency's ORCID updater (`POST {host}/raid-changes`) in
 the background. If the updater is unreachable or rejects the call, the API logs
 `Could not tell the ORCID updater that RAiD {handle} changed` at `ERROR` and the
 save still succeeds. The next save of that RAiD tells the updater again.
 
-**With the integration disabled**, the API makes no request to any integration
-host. Mints and updates work without it. Each contributor keeps the status
+Contributor statuses come from the API's own database whether or not the
+integration is enabled. Only the updater changes them, through
+`PUT /contributor/status`.
+
+**With the integration disabled**, the API makes no request to an ORCID
+updater. Mints and updates work without it. Each contributor keeps the status
 already stored for that ORCID iD, and a contributor new to the database is given
 `UNAUTHENTICATED`. Contributors are shared across RAiDs, so a contributor who
 authenticated through an earlier integration keeps that status.
@@ -325,28 +331,19 @@ authenticated through an earlier integration keeps that status.
 **At startup** the API logs one of these lines at `INFO`:
 
 ```
-ORCID integration is enabled: host https://orcid.demo.raid.org
-ORCID integration is disabled: contributor statuses are not looked up and the ORCID updater is not told about saved RAiDs
+ORCID integration is enabled: host https://orcid-updater.example.org
+ORCID integration is disabled: the ORCID updater is not told about saved RAiDs
 ```
 
 If `enabled` is `true` and `host` or `api-key` is blank, the API refuses to
 start and names the missing property, for example
 `raid.orcid-integration.enabled is true but raid.orcid-integration.api-key is not set`.
 
-A new agency can launch with the integration disabled and enable it later.
-Contributor status flows back into RAiD records only once the deployment is
-registered with raid.org. Registration requires:
-
-- the agency's ROR, which must match the one its service points assert
-- the RAiD API base URL, including the trailing slash
-- the realm's token endpoint
-- a confidential Keycloak client in the agency's realm with service accounts
-  enabled, whose service account holds the realm role `contributor-writer`
-
-raid.org uses the client credentials grant to obtain a token, then reads RAiDs by
-contributor and patches contributor status. The `contributor-writer` role grants
-exactly that and nothing wider. Send the client secret through a one-time link
-rather than email.
+A new agency can launch with the integration disabled and enable it later, once
+its ORCID updater is running. The updater's README lists what the agency
+provides, including the ORCID member API client and the updater's own Keycloak
+client. Set `host` to the updater's URL and `api-key` to the updater's
+`ORCID_UPDATER_API_KEY`.
 
 ### ORCID iD lookups
 
@@ -449,7 +446,7 @@ from the non-secret environment.
 | `raid.raid-permissions.client-secret` | Permissions admin client secret. |
 | `raid.orcid-client.access-token` | ORCID `/read-public` token. Optional with the public API. See [ORCID iD lookups](#orcid-id-lookups). |
 | `raid.validation.geonames.username` | GeoNames account used for spatial coverage validation. |
-| `raid.orcid-integration.api-key` | Sent as `X-API-Key` to the ORCID integration host, once raid.org has issued one. |
+| `raid.orcid-integration.api-key` | Sent as `X-Api-Key` to the agency's ORCID updater. Only needed when the integration is enabled. |
 
 DataCite minting credentials are not in this list because they are not
 configuration: each service point carries its own, in the `service_point` table,
@@ -487,8 +484,7 @@ spring.security.oauth2.client.registration.keycloak.client-id = raid-api-2
 
 datacite.endpoint                              = https://api.test.datacite.org/dois
 
-raid.orcid-integration.enabled                 = true
-raid.orcid-integration.host                    = https://orcid.demo.raid.org
+raid.orcid-integration.enabled                 = false
 raid.contributor-validation.orcid.url-prefix   = https://sandbox.orcid.org/
 raid.contributor-validation.orcid.schema-uri   = https://sandbox.orcid.org/
 
@@ -619,9 +615,9 @@ describes them in full; the description here says how the RAiD API uses them.
 | Property | Default | Set it? | What it does |
 | --- | --- | --- | --- |
 | `raid.orcid-integration.enabled` | `false` (from 2.20.0) | Check | Whether the API tells the registration agency's ORCID updater about each saved RAiD, so it can be written to contributors' ORCID records. Contributor statuses come from the API's database either way; only the updater changes them, through `PUT /contributor/status`. See trap 1. |
-| `raid.orcid-integration.host` | empty | Check | Base URL of the ORCID integration for the environment, issued by raid.org. Required when the integration is enabled. |
-| `raid.orcid-integration.api-key` | `not-set` | Secret | Key sent as the `X-API-Key` header on every call to the ORCID integration. Issued by raid.org. |
-| `raid.orcid-integration.raid-listener.uri` | `${raid.orcid-integration.host}/raid-update` | Leave | Endpoint each saved RAiD is posted to. |
+| `raid.orcid-integration.host` | empty | Check | Base URL of the agency's ORCID updater, with no trailing slash. Required when the integration is enabled. |
+| `raid.orcid-integration.api-key` | empty | Secret | Key sent as the `X-Api-Key` header on every call to the ORCID updater. Must equal the updater's `ORCID_UPDATER_API_KEY`. Required when the integration is enabled. |
+| `raid.orcid-integration.raid-changes.uri` | `${raid.orcid-integration.host}/raid-changes` | Leave | Endpoint each saved RAiD's handle is posted to. |
 | `raid.orcid-client.base-url` | `https://api.sandbox.orcid.org/v3.0/` | Required | ORCID API used to check that a contributor's ORCID iD exists and to read the person's public name for DataCite. Used whether or not the ORCID integration is enabled. The default is the ORCID sandbox member API. Production uses the public API, `https://pub.orcid.org/v3.0/`, or with ORCID member credentials the member API, `https://api.orcid.org/v3.0/`. Must match the ORCID system in `raid.contributor-validation.orcid.url-prefix`. See [ORCID iD lookups](#orcid-id-lookups). |
 | `raid.orcid-client.access-token` | `not-set` | Check | `/read-public` token for the ORCID API above, sent as a bearer token. Required for the member API. Optional for the public API, which accepts anonymous reads. When unset, empty or `not-set`, no `Authorization` header is sent; up to 2.20.1 the header is always sent, so set it to empty for anonymous access. Supply a real token from a secret store. |
 | `raid.contributor-validation.orcid.url-prefix` | `https://orcid.org/` | Check | Prefix every contributor's ORCID iD must start with. A RAiD whose contributor iD has a different prefix fails validation. Set `https://sandbox.orcid.org/` for an environment that uses the ORCID sandbox. |
