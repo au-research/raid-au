@@ -68,6 +68,16 @@ jobs:
             sleep 5
           done
 
+      # RAID-1124: create the mock upstream identity provider so the brokered
+      # sign-in tests run instead of skipping. The script fails loudly (set -e)
+      # if Keycloak setup fails, which fails this job.
+      - name: Configure mock identity provider
+        env:
+          KC_URL: http://localhost:8001
+          KC_ADMIN: admin
+          KC_ADMIN_PASSWORD: admin
+        run: ./scripts/configure-mock-idp.sh
+
       - name: Build and start API server
         run: |
           ./gradlew build
@@ -134,6 +144,10 @@ jobs:
           VITE_KEYCLOAK_E2E_OPERATOR_PASSWORD: password
           VITE_KEYCLOAK_E2E_UNAPPROVED_ADMIN_USER: raid-au-unapproved-admin
           VITE_KEYCLOAK_E2E_UNAPPROVED_ADMIN_PASSWORD: password
+          # Local compose Keycloak admin, used by the brokered sign-in tests to
+          # check the created account (RAID-1124).
+          E2E_KEYCLOAK_ADMIN_USER: admin
+          E2E_KEYCLOAK_ADMIN_PASSWORD: admin
         run: npx playwright test
 
       - name: Upload Playwright report
