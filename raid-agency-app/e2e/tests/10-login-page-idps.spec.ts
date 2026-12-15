@@ -32,15 +32,16 @@ async function openLoginPage(page: Page) {
   await page.waitForURL((url) => url.origin === keycloakOrigin, {
     timeout: 15000,
   });
-  await expect(page.locator(".signin-card")).toBeVisible();
+  // Theme-independent readiness signal: the login form always renders a body.
+  await page.waitForLoadState("domcontentloaded");
 }
 
 async function presentAliases(page: Page): Promise<string[]> {
+  // Keycloak's default theme and the RAiD themes both render each provider as
+  // <a id="social-<alias>">, so this works whichever theme the realm uses.
   return page
-    .locator(".idp-buttons a[data-idp-alias]")
-    .evaluateAll((els) =>
-      els.map((el) => el.getAttribute("data-idp-alias") ?? "")
-    );
+    .locator('a[id^="social-"]')
+    .evaluateAll((els) => els.map((el) => el.id.slice("social-".length)));
 }
 
 test.describe("Login page identity providers", () => {
@@ -63,7 +64,7 @@ test.describe("Login page identity providers", () => {
       await expect(button).toBeVisible();
       // Each button must carry a visible label and link to Keycloak's broker
       // endpoint for its own alias.
-      await expect(button.locator(".idp-button__label")).not.toBeEmpty();
+      await expect(button).toHaveText(/\S/);
       await expect(button).toHaveAttribute(
         "href",
         new RegExp(`/broker/${alias}/login`)
