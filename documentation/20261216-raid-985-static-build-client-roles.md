@@ -87,4 +87,4 @@ The build needs only `GET /raid/all-public` and the service point list
     PR https://github.com/au-research/raid-au/pull/843
   * [RAID-1128](https://ardc.atlassian.net/browse/RAID-1128): docs,
     PR https://github.com/au-research/raid-au/pull/844
-* Story PR: to be added
+* Story PR: https://github.com/au-research/raid-au/pull/845
