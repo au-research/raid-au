@@ -3,7 +3,7 @@
 - JIRA: [RAID-985](https://ardc.atlassian.net/browse/RAID-985) (Story), parent [RAID-739](https://ardc.atlassian.net/browse/RAID-739)
 - Related: [RAID-980](https://ardc.atlassian.net/browse/RAID-980), [RAID-1022](https://ardc.atlassian.net/browse/RAID-1022), [RAID-1025](https://ardc.atlassian.net/browse/RAID-1025), [RAID-932](https://ardc.atlassian.net/browse/RAID-932), [RAID-884](https://ardc.atlassian.net/browse/RAID-884), [RAID-982](https://ardc.atlassian.net/browse/RAID-982)
 - Status: draft for review, 16 December 2026
-- PR: to be added
+- PR: [#842](https://github.com/au-research/raid-au/pull/842)
 
 Labels used below: **Verified** means checked against `origin/main` source (`66eaa13a`) or the live environment on 16 December 2026. **Unverified** means an assumption that still needs confirming.
 
