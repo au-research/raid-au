@@ -162,6 +162,19 @@ Design: [`doc/adr/2026-09-30_federation-harvest-client-uses-private-key-jwt.md`]
 Agency guidance (onboarding, default roles, non-production setup, disabling harvesting):
 [`doc/reference/federation-harvest-client.md`](../../doc/reference/federation-harvest-client.md).
 
+### Service account role reset (every boot)
+
+At every start Keycloak resets the service accounts of two existing clients, in every realm, to exactly these realm roles (plus the realm's default role):
+
+| Client | Allowed realm roles |
+| --- | --- |
+| `static-page-client` | `raid-dumper` |
+| `raid-access-handler` | `raid-access-handler` |
+
+Any other direct realm or client role mapping is removed, the service account leaves every group, and a missing allowed role is granted. The list is fixed in code (`ServiceAccountRoleResetProvisioner`), not configured.
+
+The reset never creates a client or a role, never enables service accounts, and never touches a client's secret or enabled flag. A client that is absent, or has service accounts disabled, is skipped. If an allowed role does not exist in the realm, Keycloak logs an error and leaves that client unchanged. Every outcome, including "nothing changed", is logged at INFO with the prefix `Service account reset:`. Failures are logged per realm and never stop Keycloak starting.
+
 ### orcid-updater (Confidential, signed JWT, created at boot)
 
 The ORCID updater's own client, which it uses to call the RAiD API. It is not in the realm export. Keycloak creates it at startup when `RAID_ORCID_UPDATER_JWKS_URL` is set in Keycloak's environment to the updater's JWKS URL, for example `https://orcid-updater.example.org/.well-known/jwks.json`. Unset, nothing happens, because the updater is optional for an RA. An invalid URL is logged and ignored.
