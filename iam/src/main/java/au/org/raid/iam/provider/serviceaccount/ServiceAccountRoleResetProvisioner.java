@@ -6,8 +6,9 @@ import org.keycloak.models.RealmModel;
 import org.keycloak.models.RoleModel;
 import org.keycloak.models.UserModel;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -49,12 +50,16 @@ public final class ServiceAccountRoleResetProvisioner {
         UPDATED
     }
 
-    /** What happened to one client. The lists are empty unless the outcome is {@link Outcome#UPDATED}. */
+    /** What happened to one client. The change lists are empty unless the outcome is {@link Outcome#UPDATED}.
+     * {@code extraEffectiveRoles} is reported for {@link Outcome#UNCHANGED} and {@link Outcome#UPDATED}: roles the
+     * service account still receives through composites of a kept role, beyond the allowed roles and the realm
+     * default role's own contents. It is report only; no composite is changed. */
     public record Result(String clientId, Outcome outcome, List<String> missingRoles,
-                         List<String> removedRoles, List<String> grantedRoles, List<String> leftGroups) {
+                         List<String> removedRoles, List<String> grantedRoles, List<String> leftGroups,
+                         List<String> extraEffectiveRoles) {
 
         static Result of(final String clientId, final Outcome outcome) {
-            return new Result(clientId, outcome, List.of(), List.of(), List.of(), List.of());
+            return new Result(clientId, outcome, List.of(), List.of(), List.of(), List.of(), List.of());
         }
     }
 
@@ -62,10 +67,9 @@ public final class ServiceAccountRoleResetProvisioner {
     }
 
     private static Map<String, Set<String>> allowedRoles() {
-        final var map = new LinkedHashMap<String, Set<String>>();
-        map.put("static-page-client", Set.of("raid-dumper"));
-        map.put("raid-access-handler", Set.of("raid-access-handler"));
-        return Map.copyOf(map);
+        return Map.of(
+                "static-page-client", Set.of("raid-dumper"),
+                "raid-access-handler", Set.of("raid-access-handler"));
     }
 
     /** Resets every listed client in {@code realm}. One result per listed client, in client ID order. */
@@ -99,7 +103,7 @@ public final class ServiceAccountRoleResetProvisioner {
             }
         }
         if (!missing.isEmpty()) {
-            return new Result(clientId, Outcome.ROLE_MISSING, missing, List.of(), List.of(), List.of());
+            return new Result(clientId, Outcome.ROLE_MISSING, missing, List.of(), List.of(), List.of(), List.of());
         }
 
         final var serviceAccount = session.users().getServiceAccount(client);
@@ -141,7 +145,55 @@ public final class ServiceAccountRoleResetProvisioner {
 
         final var changed = !removedRoles.isEmpty() || !grantedRoles.isEmpty() || !leftGroups.isEmpty();
         return new Result(clientId, changed ? Outcome.UPDATED : Outcome.UNCHANGED, List.of(),
-                removedRoles, grantedRoles, leftGroups);
+                removedRoles, grantedRoles, leftGroups, extraEffectiveRoles(realm, allowed));
+    }
+
+    /**
+     * Roles reaching the service account through composites, beyond what the reset allows. After the
+     * reset the direct mappings are the allowed roles and the default role, so the effective roles
+     * are those two sets expanded through their composites. Anything the allowed roles bring in that
+     * is neither allowed nor part of the default role's expansion is extra. The default role's own
+     * contents are the operator's responsibility and are not reported.
+     */
+    private static List<String> extraEffectiveRoles(final RealmModel realm, final List<RoleModel> allowed) {
+        final var permitted = new HashSet<String>();
+        allowed.forEach(role -> permitted.add(role.getId()));
+        final var defaultRole = realm.getDefaultRole();
+        if (defaultRole != null) {
+            permitted.add(defaultRole.getId());
+            expand(defaultRole).forEach(role -> permitted.add(role.getId()));
+        }
+        final var extra = new TreeMap<String, RoleModel>();
+        for (final var role : allowed) {
+            for (final var inherited : expand(role)) {
+                if (!permitted.contains(inherited.getId())) {
+                    extra.put(describe(inherited), inherited);
+                }
+            }
+        }
+        return List.copyOf(extra.keySet());
+    }
+
+    /** Every role reachable through composites below {@code role}, excluding {@code role} itself. */
+    private static List<RoleModel> expand(final RoleModel role) {
+        final var seen = new HashSet<String>();
+        seen.add(role.getId());
+        final var found = new ArrayList<RoleModel>();
+        final var queue = new ArrayDeque<RoleModel>();
+        queue.add(role);
+        while (!queue.isEmpty()) {
+            final var current = queue.poll();
+            if (!current.isComposite()) {
+                continue;
+            }
+            for (final var child : current.getCompositesStream().toList()) {
+                if (seen.add(child.getId())) {
+                    found.add(child);
+                    queue.add(child);
+                }
+            }
+        }
+        return found;
     }
 
     /** Realm roles by name, client roles as {@code clientId/name}. */

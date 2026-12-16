@@ -21,9 +21,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+TIMEOUT = 60
 SERVICE_POINT_ID = "20000001"
 CALLS = {
-    "static-page-client": ["/raid/all-public?pageSize=1", "/service-point/public",
+    "static-page-client": ["/raid/all-public", "/service-point/", "/service-point/public",
                            f"/service-point/{SERVICE_POINT_ID}"],
     "raid-access-handler": ["/raid/all-embargoed", f"/service-point/{SERVICE_POINT_ID}"],
 }
@@ -43,7 +44,7 @@ def token(client_id, client_secret):
     body = urllib.parse.urlencode({"grant_type": "client_credentials", "client_id": client_id,
                                    "client_secret": client_secret}).encode()
     return json.load(urllib.request.urlopen(
-        f"{iam}/realms/raid/protocol/openid-connect/token", body))["access_token"]
+        f"{iam}/realms/raid/protocol/openid-connect/token", body, timeout=TIMEOUT))["access_token"]
 
 
 def roles(tok):
@@ -55,7 +56,7 @@ def roles(tok):
 def status(path, tok):
     req = urllib.request.Request(api + path, headers={"Authorization": f"Bearer {tok}"})
     try:
-        return urllib.request.urlopen(req).status
+        return urllib.request.urlopen(req, timeout=TIMEOUT).status
     except urllib.error.HTTPError as e:
         return e.code
 

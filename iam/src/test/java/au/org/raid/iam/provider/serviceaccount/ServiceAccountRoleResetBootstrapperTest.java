@@ -105,9 +105,10 @@ class ServiceAccountRoleResetBootstrapperTest {
                 provisioner.when(() -> ServiceAccountRoleResetProvisioner.reset(any(), any()))
                         .thenReturn(List.of(
                                 new Result("raid-access-handler", outcome, List.of("raid-access-handler"),
-                                        List.of("operator"), List.of("raid-access-handler"), List.of("g")),
+                                        List.of("operator"), List.of("raid-access-handler"), List.of("g"),
+                                        List.of("operator")),
                                 new Result("static-page-client", outcome, List.of("raid-dumper"),
-                                        List.of(), List.of(), List.of())));
+                                        List.of(), List.of(), List.of(), List.of())));
 
                 assertDoesNotThrow(() -> listener.onEvent(new PostMigrationEvent(sessionFactory)));
             }

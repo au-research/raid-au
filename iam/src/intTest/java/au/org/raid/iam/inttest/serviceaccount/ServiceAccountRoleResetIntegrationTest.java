@@ -271,4 +271,22 @@ class ServiceAccountRoleResetIntegrationTest {
         assertThat(realmRoles(STATIC_CLIENT), containsInAnyOrder("raid-dumper", "default-roles-raid"));
         assertThat(clientNamed(STATIC_CLIENT).get("enabled").asBoolean(), is(false));
     }
+
+    // --- roles reaching a token through a composite are reported, not changed -----------------
+
+    @Test
+    @Order(6)
+    void compositeOfAKeptRoleIsWarnedAboutAndLeftAlone() {
+        final var operator = keycloak.adminGet("/raid/roles/operator").body();
+        assertThat(keycloak.adminPost("/raid/roles/raid-dumper/composites", List.of(operator)).status(), is(204));
+
+        restart();
+
+        final var logs = keycloak.logs();
+        assertThat(logs, containsString("client '" + STATIC_CLIENT + "' still receives roles [operator] "
+                + "through composites of a kept role"));
+        assertThat(logs, not(containsString("client '" + HANDLER_CLIENT + "' still receives")));
+        assertThat(names(keycloak.adminGet("/raid/roles/raid-dumper/composites").body()), contains("operator"));
+        assertThat(realmRoles(STATIC_CLIENT), containsInAnyOrder("raid-dumper", "default-roles-raid"));
+    }
 }

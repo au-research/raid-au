@@ -164,7 +164,7 @@ Agency guidance (onboarding, default roles, non-production setup, disabling harv
 
 ### Service account role reset (every boot)
 
-At every start Keycloak resets the service accounts of two existing clients, in every realm, to exactly these realm roles (plus the realm's default role):
+At every start Keycloak resets the service accounts of two existing clients, in every realm, to exactly these realm roles (plus the realm's default role, which is kept if present and never granted):
 
 | Client | Allowed realm roles |
 | --- | --- |
@@ -173,7 +173,11 @@ At every start Keycloak resets the service accounts of two existing clients, in 
 
 Any other direct realm or client role mapping is removed, the service account leaves every group, and a missing allowed role is granted. The list is fixed in code (`ServiceAccountRoleResetProvisioner`), not configured.
 
-The reset never creates a client or a role, never enables service accounts, and never touches a client's secret or enabled flag. A client that is absent, or has service accounts disabled, is skipped. If an allowed role does not exist in the realm, Keycloak logs an error and leaves that client unchanged. Every outcome, including "nothing changed", is logged at INFO with the prefix `Service account reset:`. Failures are logged per realm and never stop Keycloak starting.
+The reset never creates a client or a role, never enables service accounts, and never touches a client's secret or enabled flag. A client that is absent, or has service accounts disabled, is skipped. If an allowed role does not exist in the realm, Keycloak logs an error and leaves that client unchanged. Every outcome, including "nothing changed", is logged at INFO with the prefix `Service account reset:`. Failures are logged per realm and never stop Keycloak starting. Results are logged only after the realm's transaction commits.
+
+The reset limits direct role mappings only. If a kept role is a composite, the roles inside it still reach the client's tokens. After each reset Keycloak expands the kept roles and logs a `WARN` naming any role that is neither allowed nor part of the default role's own contents. It only reports; no composite is changed. What the default role contains is the operator's responsibility.
+
+Role removals made by the reset produce no Keycloak admin events, so the INFO boot log is the audit trail.
 
 ### orcid-updater (Confidential, signed JWT, created at boot)
 

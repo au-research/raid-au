@@ -265,4 +265,63 @@ class ServiceAccountRoleResetProvisionerTest {
         assertThat(reset().get("static-page-client").outcome(), is(Outcome.UPDATED));
         verify(staticAccount).deleteRoleMapping(argThat(r -> "operator".equals(r.getName())));
     }
+
+    private static void composite(final RoleModel parent, final RoleModel... children) {
+        when(parent.isComposite()).thenReturn(true);
+        when(parent.getCompositesStream()).thenAnswer(i -> Stream.of(children));
+    }
+
+    @Test
+    void cleanRolesReportNoExtraEffectiveRoles() {
+        var results = reset();
+
+        assertThat(results.get("static-page-client").extraEffectiveRoles(), is(empty()));
+        assertThat(results.get("raid-access-handler").extraEffectiveRoles(), is(empty()));
+    }
+
+    @Test
+    void allowedRoleThatIsACompositeOfOperatorIsReportedButNotChanged() {
+        var operator = realmRole("operator");
+        composite(raidDumper, operator);
+
+        var results = reset();
+
+        var result = results.get("static-page-client");
+        assertThat(result.outcome(), is(Outcome.UNCHANGED));
+        assertThat(result.extraEffectiveRoles(), org.hamcrest.Matchers.contains("operator"));
+        assertThat(results.get("raid-access-handler").extraEffectiveRoles(), is(empty()));
+        verify(raidDumper, never()).addCompositeRole(any());
+        verify(raidDumper, never()).removeCompositeRole(any());
+        verify(staticAccount, never()).deleteRoleMapping(any());
+    }
+
+    @Test
+    void nestedCompositesAreExpandedAndClientRolesAreNamedByClient() {
+        var manage = clientRole("realm-management", "manage-users");
+        var middle = realmRole("middle");
+        composite(middle, manage);
+        composite(raidDumper, middle);
+
+        var result = reset().get("static-page-client");
+
+        assertThat(result.extraEffectiveRoles(), containsInAnyOrder("middle", "realm-management/manage-users"));
+    }
+
+    @Test
+    void rolesInsideTheDefaultRoleAreNotReported() {
+        var offline = realmRole("offline_access");
+        composite(defaultRole, offline);
+        composite(raidDumper, offline);
+
+        assertThat(reset().get("static-page-client").extraEffectiveRoles(), is(empty()));
+    }
+
+    @Test
+    void compositeCyclesTerminate() {
+        var other = realmRole("other");
+        composite(raidDumper, other);
+        composite(other, raidDumper);
+
+        assertThat(reset().get("static-page-client").extraEffectiveRoles(), org.hamcrest.Matchers.contains("other"));
+    }
 }
