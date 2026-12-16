@@ -16,16 +16,27 @@
 
 import { test, expect, type Page } from "@playwright/test";
 
-const { VITE_KEYCLOAK_URL } = process.env;
+const { VITE_KEYCLOAK_URL, VITE_KEYCLOAK_REALM } = process.env;
 
-if (!VITE_KEYCLOAK_URL) {
-  throw new Error("VITE_KEYCLOAK_URL environment variable is not set.");
+if (!VITE_KEYCLOAK_URL || !VITE_KEYCLOAK_REALM) {
+  throw new Error(
+    "VITE_KEYCLOAK_URL and VITE_KEYCLOAK_REALM environment variables must be set."
+  );
 }
 
 const keycloakOrigin = new URL(VITE_KEYCLOAK_URL).origin;
+const realmPath = `/realms/${VITE_KEYCLOAK_REALM}/`;
 
-// Aliases the login theme knows about (iam/themes/raid-custom/login/login.ftl).
-const KNOWN_ALIASES = ["google", "aaf", "aaf-saml", "orcid"] as const;
+// Aliases the login theme knows about (iam/themes/raid-custom/login/login.ftl),
+// plus the test-only mock provider created by scripts/configure-mock-idp.sh
+// (RAID-1123), which e2e realms may have.
+const KNOWN_ALIASES = [
+  "google",
+  "aaf",
+  "aaf-saml",
+  "orcid",
+  "mock-orcid",
+] as const;
 
 async function openLoginPage(page: Page) {
   await page.goto("/");
@@ -128,7 +139,13 @@ test.describe("Login page identity providers", () => {
         .not.toBeNull();
 
       const target = new URL(redirectLocation as unknown as string);
-      expect(target.origin).not.toBe(keycloakOrigin);
+      // The provider must be somewhere other than the app's own realm. The mock
+      // provider shares Keycloak's origin (it is another realm), so compare the
+      // realm path as well as the origin.
+      expect(
+        target.origin !== keycloakOrigin || !target.pathname.startsWith(realmPath),
+        `"${alias}" redirected back into the ${VITE_KEYCLOAK_REALM} realm`
+      ).toBe(true);
 
       const expectedOrigin =
         process.env[`E2E_IDP_${alias.toUpperCase().replace(/-/g, "_")}_ORIGIN`];
