@@ -80,6 +80,8 @@ The RAID system uses a multi-layered authorization approach combining:
 
 **Permissions:**
 - Access to bulk public RAID data (`GET /raid/all-public`)
+- Public service point fields (`GET /service-point/public`: `id`, `name`, `identifierOwner`)
+- Full service point records (`GET /service-point/**`), until that grant is removed
 - Typically used for data export/backup operations
 
 ### 8. **raid-upgrader** (RAID_UPGRADER_ROLE)
@@ -119,6 +121,42 @@ Two things it does *not* do, both deliberate:
 `POST /realms/raid/group/migrate-service-point-admins` (RAID-721) still exists and runs the same shared code, but it is now a **redundant safety net** for an operator who needs to re-run the backfill without a restart, not the provisioning mechanism. Relying on it as the mechanism was the bug fixed by RAID-884: the step was documented but never performed in ARDC's production, leaving the RAID-827 self-serve credential feature inert there.
 
 `iam/realms/raid-realm.json` seeds the scoped roles for the two local dev groups, but it is imported on first boot of a local dev stack only and is not a deployment mechanism for any environment.
+
+### 10. **raid-access-handler** (RAID_ACCESS_HANDLER_ROLE)
+**Bulk embargoed RAID data for the static site build**
+
+**Permissions:**
+- Access to bulk embargoed RAID data (`GET /raid/all-embargoed`)
+
+## Static Site Build Clients
+
+The static site build (`raid-agency-app-static`) uses two client credentials
+service accounts. Their client IDs come from `iamClientId` and
+`raidDumperClientId` in `raid-agency-app-static/public/app-config.json`.
+
+| Client | Calls | Role that allows it |
+|---|---|---|
+| `static-page-client` | `GET /raid/all-public` (`scripts/fetch-raids.js`) | `raid-dumper` |
+| `static-page-client` | `GET /service-point/` (`scripts/fetch-sp.js`) | `raid-dumper` |
+| `raid-access-handler` | `GET /raid/all-embargoed` (`scripts/fetch-embargoed-raids.js`) | `raid-access-handler` |
+
+The role rules are in `api-svc/raid-api/src/main/java/au/org/raid/api/config/SecurityConfig.java`.
+`fetch-sp.js` always uses the `static-page-client` token, including when
+`fetch-embargoed-raids.js` looks up service point names during a full build.
+
+Keycloak resets both service accounts at every start, to `raid-dumper` and
+`raid-access-handler` respectively, plus the realm's default role. Any other role
+or group membership is removed. See
+[Service account role reset](keycloak-configuration.md#service-account-role-reset-every-boot)
+and `iam/src/main/java/au/org/raid/iam/provider/serviceaccount/ServiceAccountRoleResetProvisioner.java`.
+
+Neither client can call `GET /service-point/{id}` once two further changes land:
+the static site must read service points from `GET /service-point/public`, and
+`raid-dumper` must lose `GET /service-point/**`. Until then `raid-dumper` still
+allows it.
+
+The embargo-expiry Lambda uses a different client, `access-handler`, which the
+start-up reset does not cover.
 
 ## Special Authorization Cases
 
@@ -180,5 +218,6 @@ Two things it does *not* do, both deliberate:
 | pid-searcher | ✗ | ✓ (search only) | ✗ | ✗ | ✗ | ✗ | ✗ |
 | raid-dumper | ✗ | ✓ (bulk public) | ✗ | ✗ | ✗ | ✓ | ✗ |
 | raid-upgrader | ✗ | ✓ (bulk public) | ✗ | ✗ | ✗ | ✓ | ✓ |
+| raid-access-handler | ✗ | ✓ (bulk embargoed) | ✗ | ✗ | ✗ | ✓ | ✗ |
 
 *Note: "specific" means only RAIDs listed in user's JWT claims; "owned" means RAIDs belonging to user's service point*
