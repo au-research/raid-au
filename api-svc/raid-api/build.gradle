@@ -202,28 +202,25 @@ bootJar {
   archiveFileName = "raido-api-svc.jar"
 }
 
-// The builder is pinned because the ECS container health check runs
-// /layers/paketo-buildpacks_bellsoft-liberica/jre/bin/java. bellsoft-liberica
-// 12.x (builder 0.1.124 onwards) moved the JRE to jre-bellsoft-liberica/,
-// which fails every health check. Upgrade the builder only together with the
-// health check, and keep verifyHealthCheckJre passing.
+// The builder is pinned so the JRE and OS layers change only when this line does.
+// The ECS health check runs java through the buildpack launcher, so it does not depend
+// on the buildpack's layer paths; verifyHealthCheck proves it still runs in the image.
 bootBuildImage {
   imageName = 'raid-api-base:latest'
-  builder = 'paketobuildpacks/builder-jammy-java-tiny:0.1.123'
+  builder = 'paketobuildpacks/builder-jammy-java-tiny:0.1.127'
 }
 
-tasks.register('verifyHealthCheckJre', Exec) {
-  description = 'Fails if the image lacks the java binary the ECS health check runs'
-  dependsOn bootBuildImage
-  commandLine 'docker', 'run', '--rm',
-      '--entrypoint', '/layers/paketo-buildpacks_bellsoft-liberica/jre/bin/java',
-      'raid-api-base:latest', '-version'
-}
+def dockerImageName = project.hasProperty('imageName') ? project.imageName : 'raid-api:latest'
 
 tasks.register('buildDocker', Exec) {
-  dependsOn verifyHealthCheckJre
-  def imageName = project.hasProperty('imageName') ? project.imageName : 'raid-api:latest'
-  commandLine 'docker', 'build', '-t', imageName, '.'
+  dependsOn bootBuildImage
+  commandLine 'docker', 'build', '-t', dockerImageName, '.'
+  finalizedBy 'verifyHealthCheck'
+}
+
+tasks.register('verifyHealthCheck', au.raid.org.docker.VerifyHealthCheckTask) {
+  description = 'Fails if the ECS container health check command cannot run in the built image'
+  image = dockerImageName
 }
 
 tasks.register('dockerComposeUp', Exec) {
