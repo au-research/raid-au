@@ -85,12 +85,26 @@ bootJar {
   archiveFileName = "orcid-updater.jar"
 }
 
+// The builder is pinned because the ECS container health check runs
+// /layers/paketo-buildpacks_bellsoft-liberica/jre/bin/java. bellsoft-liberica
+// 12.x (builder 0.1.124 onwards) moved the JRE to jre-bellsoft-liberica/,
+// which fails every health check. Upgrade the builder only together with the
+// health check, and keep verifyHealthCheckJre passing.
 bootBuildImage {
   imageName = 'orcid-updater-base:latest'
+  builder = 'paketobuildpacks/builder-jammy-java-tiny:0.1.123'
+}
+
+tasks.register('verifyHealthCheckJre', Exec) {
+  description = 'Fails if the image lacks the java binary the ECS health check runs'
+  dependsOn bootBuildImage
+  commandLine 'docker', 'run', '--rm',
+      '--entrypoint', '/layers/paketo-buildpacks_bellsoft-liberica/jre/bin/java',
+      'orcid-updater-base:latest', '-version'
 }
 
 tasks.register('buildDocker', Exec) {
-  dependsOn bootBuildImage
+  dependsOn verifyHealthCheckJre
   def imageName = project.hasProperty('imageName') ? project.imageName : 'orcid-updater:latest'
   commandLine 'docker', 'build', '-t', imageName, '.'
 }
