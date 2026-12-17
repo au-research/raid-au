@@ -6,9 +6,12 @@
 // attribute mappers without any third-party account.
 //
 // The mock provider is created by scripts/configure-mock-idp.sh (RAID-1123, see
-// iam/doc/mock-identity-provider.md). Locally the tests skip when the realm has
-// no `mock-orcid` provider. In CI (CI=true) a missing provider is a failure,
-// because the workflow runs the script first.
+// iam/doc/mock-identity-provider.md). The tests skip when the realm has no
+// `mock-orcid` provider. Set E2E_REQUIRE_MOCK_IDP=true to make a missing
+// provider a failure instead. The GitHub CI workflow sets it, because it runs
+// the setup script first. Other pipelines that run this suite against a shared
+// Keycloak without the mock (for example the CDK branch pipeline, which also
+// sets CI=true) leave it unset, so the tests skip there. RAID-1131.
 //
 // Optional: set E2E_KEYCLOAK_ADMIN_USER and E2E_KEYCLOAK_ADMIN_PASSWORD to also
 // check the account Keycloak creates (name, `orcid` attribute) and that a repeat
@@ -109,10 +112,11 @@ async function signInWithMockProvider(browser: Browser): Promise<Page> {
   const missing =
     `Identity provider "${MOCK_ALIAS}" is not configured in this realm. ` +
     "Run scripts/configure-mock-idp.sh.";
-  // In CI the setup script has just run, so a missing provider is a failure to
-  // report, not something to skip past. Locally it is just not set up yet.
+  // Where the setup script has just run (E2E_REQUIRE_MOCK_IDP=true), a missing
+  // provider is a failure to report, not something to skip past. Elsewhere the
+  // mock is simply not set up, for example a shared Keycloak that must not have it.
   if ((await button.count()) === 0) {
-    if (process.env.CI) {
+    if (process.env.E2E_REQUIRE_MOCK_IDP === "true") {
       throw new Error(missing);
     }
     test.skip(true, missing);

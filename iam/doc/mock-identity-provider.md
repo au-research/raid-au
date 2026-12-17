@@ -69,6 +69,17 @@ disposable CI Keycloak with another hostname, set `ALLOW_MOCK_IDP=true`. The tes
 and user are not part of [raid-realm.json](../realms/raid-realm.json) and must not be added
 to it, because that file is the starting point for every environment.
 
+## Missing provider: skip or fail
+
+The brokered sign-in tests (`e2e/tests/11-brokered-login.spec.ts`) skip when the realm has no
+`mock-orcid` provider. Set `E2E_REQUIRE_MOCK_IDP=true` to make a missing provider a failure
+instead. The GitHub CI e2e workflow sets it, because it runs the script first, so a broken
+mock setup cannot pass silently.
+
+Leave it unset anywhere the suite runs against a shared Keycloak that must not have the mock.
+For example, the CDK branch pipeline runs `npm run e2e` against the test Keycloak with
+`CI=true`. The tests skip there, which is the intended result.
+
 ## Try it by hand
 
 1. Open the app (`http://localhost:7080`) in a private window. It redirects to the Keycloak

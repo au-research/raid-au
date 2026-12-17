@@ -148,6 +148,9 @@ jobs:
           # check the created account (RAID-1124).
           E2E_KEYCLOAK_ADMIN_USER: admin
           E2E_KEYCLOAK_ADMIN_PASSWORD: admin
+          # The mock identity provider was just created above, so a missing one
+          # must fail the brokered sign-in tests (RAID-1131).
+          E2E_REQUIRE_MOCK_IDP: true
         run: npx playwright test
 
       - name: Upload Playwright report
