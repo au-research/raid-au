@@ -97,7 +97,13 @@ async function deleteMockUsers(page: Page) {
 
 // Signs in through the mock provider in a fresh, unauthenticated context.
 // Returns the page, signed in and back in the app.
-async function signInWithMockProvider(browser: Browser): Promise<Page> {
+// beforeClick runs once the mock provider is confirmed present, just before the
+// button is clicked, so setup such as deleting the user never touches a Keycloak
+// that has no mock provider.
+async function signInWithMockProvider(
+  browser: Browser,
+  beforeClick?: () => Promise<void>
+): Promise<Page> {
   const context = await browser.newContext({
     storageState: { cookies: [], origins: [] },
   });
@@ -121,6 +127,7 @@ async function signInWithMockProvider(browser: Browser): Promise<Page> {
     }
     test.skip(true, missing);
   }
+  await beforeClick?.();
   await button.click();
 
   // Sign in on the mock upstream realm's login page.
@@ -142,22 +149,27 @@ async function signInWithMockProvider(browser: Browser): Promise<Page> {
 // Both tests change the same Keycloak user, so they must not run in parallel.
 test.describe.configure({ mode: "serial" });
 
+// Set once the first sign-in has really happened, so the account check below
+// only runs against an account that test created.
+let firstSignInDone = false;
+
 test.describe("Brokered sign-in through the mock identity provider", () => {
   test("first sign-in creates the account and lands signed in", async ({
     browser,
     page: adminPage,
   }) => {
     // Start from a clean slate so this really is a first login.
-    if (hasAdmin) {
-      await deleteMockUsers(adminPage);
-    }
-
-    const page = await signInWithMockProvider(browser);
+    const page = await signInWithMockProvider(browser, async () => {
+      if (hasAdmin) {
+        await deleteMockUsers(adminPage);
+      }
+    });
 
     // Not bounced back to a Keycloak page, and the mapped first and last name
     // show as initials on the account button.
     expect(new URL(page.url()).origin).toBe(appOrigin);
     await expect(page.getByText(MOCK_INITIALS, { exact: true })).toBeVisible();
+    firstSignInDone = true;
 
     await page.context().close();
   });
@@ -169,6 +181,7 @@ test.describe("Brokered sign-in through the mock identity provider", () => {
       !hasAdmin,
       "Set E2E_KEYCLOAK_ADMIN_USER and E2E_KEYCLOAK_ADMIN_PASSWORD to check the created account."
     );
+    test.skip(!firstSignInDone, "The first sign-in did not run, so there is no account to check.");
 
     const users = await findMockUsers(page);
     expect(users, "Expected the first sign-in to create one user").toHaveLength(1);
