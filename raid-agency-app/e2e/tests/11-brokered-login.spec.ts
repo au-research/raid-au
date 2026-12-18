@@ -6,9 +6,12 @@
 // attribute mappers without any third-party account.
 //
 // The mock provider is created by scripts/configure-mock-idp.sh (RAID-1123, see
-// iam/doc/mock-identity-provider.md). Locally the tests skip when the realm has
-// no `mock-orcid` provider. In CI (CI=true) a missing provider is a failure,
-// because the workflow runs the script first.
+// iam/doc/mock-identity-provider.md). The tests skip when the realm has no
+// `mock-orcid` provider. Set E2E_REQUIRE_MOCK_IDP=true to make a missing
+// provider a failure instead. The GitHub CI workflow sets it, because it runs
+// the setup script first. Other pipelines that run this suite against a shared
+// Keycloak without the mock (for example the CDK branch pipeline, which also
+// sets CI=true) leave it unset, so the tests skip there. RAID-1131.
 //
 // Optional: set E2E_KEYCLOAK_ADMIN_USER and E2E_KEYCLOAK_ADMIN_PASSWORD to also
 // check the account Keycloak creates (name, `orcid` attribute) and that a repeat
@@ -94,7 +97,13 @@ async function deleteMockUsers(page: Page) {
 
 // Signs in through the mock provider in a fresh, unauthenticated context.
 // Returns the page, signed in and back in the app.
-async function signInWithMockProvider(browser: Browser): Promise<Page> {
+// beforeClick runs once the mock provider is confirmed present, just before the
+// button is clicked, so setup such as deleting the user never touches a Keycloak
+// that has no mock provider.
+async function signInWithMockProvider(
+  browser: Browser,
+  beforeClick?: () => Promise<void>
+): Promise<Page> {
   const context = await browser.newContext({
     storageState: { cookies: [], origins: [] },
   });
@@ -109,14 +118,16 @@ async function signInWithMockProvider(browser: Browser): Promise<Page> {
   const missing =
     `Identity provider "${MOCK_ALIAS}" is not configured in this realm. ` +
     "Run scripts/configure-mock-idp.sh.";
-  // In CI the setup script has just run, so a missing provider is a failure to
-  // report, not something to skip past. Locally it is just not set up yet.
+  // Where the setup script has just run (E2E_REQUIRE_MOCK_IDP=true), a missing
+  // provider is a failure to report, not something to skip past. Elsewhere the
+  // mock is simply not set up, for example a shared Keycloak that must not have it.
   if ((await button.count()) === 0) {
-    if (process.env.CI) {
+    if (process.env.E2E_REQUIRE_MOCK_IDP === "true") {
       throw new Error(missing);
     }
     test.skip(true, missing);
   }
+  await beforeClick?.();
   await button.click();
 
   // Sign in on the mock upstream realm's login page.
@@ -138,22 +149,27 @@ async function signInWithMockProvider(browser: Browser): Promise<Page> {
 // Both tests change the same Keycloak user, so they must not run in parallel.
 test.describe.configure({ mode: "serial" });
 
+// Set once the first sign-in has really happened, so the account check below
+// only runs against an account that test created.
+let firstSignInDone = false;
+
 test.describe("Brokered sign-in through the mock identity provider", () => {
   test("first sign-in creates the account and lands signed in", async ({
     browser,
     page: adminPage,
   }) => {
     // Start from a clean slate so this really is a first login.
-    if (hasAdmin) {
-      await deleteMockUsers(adminPage);
-    }
-
-    const page = await signInWithMockProvider(browser);
+    const page = await signInWithMockProvider(browser, async () => {
+      if (hasAdmin) {
+        await deleteMockUsers(adminPage);
+      }
+    });
 
     // Not bounced back to a Keycloak page, and the mapped first and last name
     // show as initials on the account button.
     expect(new URL(page.url()).origin).toBe(appOrigin);
     await expect(page.getByText(MOCK_INITIALS, { exact: true })).toBeVisible();
+    firstSignInDone = true;
 
     await page.context().close();
   });
@@ -165,6 +181,7 @@ test.describe("Brokered sign-in through the mock identity provider", () => {
       !hasAdmin,
       "Set E2E_KEYCLOAK_ADMIN_USER and E2E_KEYCLOAK_ADMIN_PASSWORD to check the created account."
     );
+    test.skip(!firstSignInDone, "The first sign-in did not run, so there is no account to check.");
 
     const users = await findMockUsers(page);
     expect(users, "Expected the first sign-in to create one user").toHaveLength(1);
