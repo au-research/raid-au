@@ -15,6 +15,7 @@ import org.keycloak.services.managers.AuthenticationManager;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -26,6 +27,19 @@ public class RaidPermissionsController {
     public static final String RAID_USER_ROLE = "raid-user";
     public static final String USER_RAIDS_ATTRIBUTE = "userRaids";
     public static final String ADMIN_RAIDS_ATTRIBUTE = "adminRaids";
+    static final List<String> ALLOWED_ORIGINS = List.of(
+            "http://localhost:7080",
+
+            "https://app.test.raid.org.au",
+            "https://app3.test.raid.org.au",
+
+            "https://app.demo.raid.org.au",
+            "https://app3.demo.raid.org.au",
+
+            "https://app.stage.raid.org.au",
+            "https://app3.stage.raid.org.au",
+
+            "https://app.prod.raid.org.au");
     private final AuthenticationManager.AuthResult auth;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -39,20 +53,7 @@ public class RaidPermissionsController {
         log.debug("Calling Cors");
         final var cors = session.getProvider(Cors.class);
 
-        cors.allowedOrigins(
-                "http://localhost:7080",
-                
-                "https://app.test.raid.org.au",
-                "https://app3.test.raid.org.au",
-                
-                "https://app.demo.raid.org.au",
-                "https://app3.demo.raid.org.au",
-
-                "https://app.stage.raid.org.au",
-                "https://app3.stage.raid.org.au",
-
-                "https://app.prod.raid.org.au");
-
+        cors.checkAllowedOrigins(ALLOWED_ORIGINS);
         cors.allowedMethods(allowedMethods);
         cors.auth();
 

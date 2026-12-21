@@ -56,7 +56,7 @@ class ServiceTokenKeycloakIntTest {
             .withDatabaseName("orcid_updater").withUsername("orcid_updater").withPassword("supersecret");
 
     @Container
-    static final GenericContainer<?> KEYCLOAK = new GenericContainer<>("quay.io/keycloak/keycloak:26.6.2")
+    static final GenericContainer<?> KEYCLOAK = new GenericContainer<>("quay.io/keycloak/keycloak:26.8.3")
             .withEnv("KC_BOOTSTRAP_ADMIN_USERNAME", "admin")
             .withEnv("KC_BOOTSTRAP_ADMIN_PASSWORD", "admin")
             .withCommand("start-dev")

@@ -9,7 +9,7 @@ WORK="$HERE/work"
 CONTAINER=raid836-kc-probe
 KC_PORT=8095
 JWKS_PORT=8765
-IMAGE=quay.io/keycloak/keycloak:26.6.2
+IMAGE=quay.io/keycloak/keycloak:26.8.3
 
 cleanup() {
   docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
