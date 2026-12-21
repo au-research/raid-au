@@ -1036,7 +1036,7 @@
         "jsonType.label" : "String"
       }
     } ],
-    "defaultClientScopes" : [ "acr", "roles", "basic", "kc-admin-api" ],
+    "defaultClientScopes" : [ "acr", "roles", "basic" ],
     "optionalClientScopes" : [ "offline_access" ]
   }, {
     "id" : "77b8f80f-0a2e-4ab6-9957-bd732bbb0537",
@@ -1358,25 +1358,6 @@
     "optionalClientScopes" : [ ]
   } ],
   "clientScopes" : [ {
-    "name" : "kc-admin-api",
-    "description" : "Grants access to the Keycloak Admin REST API by adding its required audience to the token",
-    "protocol" : "openid-connect",
-    "attributes" : {
-      "include.in.token.scope" : "true",
-      "display.on.consent.screen" : "false"
-    },
-    "protocolMappers" : [ {
-      "name" : "admin-api-audience",
-      "protocol" : "openid-connect",
-      "protocolMapper" : "oidc-admin-api-audience-mapper",
-      "consentRequired" : false,
-      "config" : {
-        "lightweight.claim" : "true",
-        "introspection.token.claim" : "true",
-        "access.token.claim" : "true"
-      }
-    } ]
-  }, {
     "id" : "f9618400-e12d-413e-bcf7-d097dc84b03a",
     "name" : "role_list",
     "description" : "SAML role list",
