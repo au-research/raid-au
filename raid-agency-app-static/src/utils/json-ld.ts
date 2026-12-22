@@ -63,11 +63,13 @@ interface Role {
   roleName: string;
   startDate?: string;
   endDate?: string;
+  // The first Role for an entity carries the full node. Later Roles for the same
+  // entity carry only "@type" and "@id", a JSON-LD node reference (RAID-855).
   member: {
     "@type": "Person" | "Organization";
     "@id": string;
     name?: string;
-    identifier: PropertyValue;
+    identifier?: PropertyValue;
   };
 }
 
@@ -188,6 +190,31 @@ function buildFunderRoles(organisation: OrganisationDetails): Role[] {
   return organisation.role
     .filter((r) => r.id === FUNDER_ORGANISATION_ROLE)
     .map((r) => buildOrganisationRole(organisation, r));
+}
+
+// A contributor or organisation that holds several roles appears in several Role
+// entries, and each one used to repeat the full Person/Organization node. Harvesters
+// such as RDA then listed the same ORCID or ROR once per role (RAID-855).
+//
+// Walks the Role lists in document order (member, then funder) and keeps the full
+// node on the first Role for each "@id". Every later Role gets a new reference node
+// with only "@type" and "@id". A new object is used so the node shared by a
+// contributor's Roles is never changed.
+function describeEachMemberOnce(roleLists: Role[][]): void {
+  const described = new Set<string>();
+
+  for (const roles of roleLists) {
+    for (const role of roles) {
+      const id = role.member["@id"];
+      if (!id) continue;
+
+      if (described.has(id)) {
+        role.member = { "@type": role.member["@type"], "@id": id };
+      } else {
+        described.add(id);
+      }
+    }
+  }
 }
 
 function schemaOrgPropertyForRelationType(typeId: string): "isPartOf" | "hasPart" | "isBasedOn" | "isRelatedTo" {
@@ -329,6 +356,8 @@ export function buildResearchProjectJsonLd(raid: Partial<RaidDto>): ResearchProj
     memberRoles.push(...buildOrganisationRoles(organisation));
     funderRoles.push(...buildFunderRoles(organisation));
   }
+
+  describeEachMemberOnce([memberRoles, funderRoles]);
 
   const subjects: DefinedTerm[] = (raid.subject ?? []).map((subject) => {
     const label = lookupSubjectLabel(subject.id);
