@@ -196,6 +196,17 @@ public final class KeycloakNode implements AutoCloseable {
         return adminWrite("POST", path, body);
     }
 
+    public Response adminDelete(final String path) {
+        return send(HttpRequest.newBuilder(URI.create(baseUrl() + "/admin/realms" + path))
+                .header("Authorization", "Bearer " + adminToken())
+                .DELETE().build());
+    }
+
+    /** An Admin REST API GET with the caller's own token, rather than the master admin's. */
+    public Response adminGetAs(final String path, final String bearer) {
+        return get(baseUrl() + "/admin/realms" + path, bearer);
+    }
+
     private Response adminWrite(final String method, final String path, final Object body) {
         try {
             return send(HttpRequest.newBuilder(URI.create(baseUrl() + "/admin/realms" + path))

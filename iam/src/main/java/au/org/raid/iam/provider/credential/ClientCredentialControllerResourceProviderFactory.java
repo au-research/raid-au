@@ -2,6 +2,7 @@ package au.org.raid.iam.provider.credential;
 
 import au.org.raid.iam.provider.federation.FederationHarvestClientBootstrapper;
 import au.org.raid.iam.provider.orcidupdater.OrcidUpdaterClientBootstrapper;
+import au.org.raid.iam.provider.serviceaccount.AdminApiScopeBootstrapper;
 import au.org.raid.iam.provider.serviceaccount.ServiceAccountRoleResetBootstrapper;
 import org.keycloak.Config;
 import org.keycloak.models.KeycloakSession;
@@ -34,6 +35,8 @@ public class ClientCredentialControllerResourceProviderFactory implements RealmR
         OrcidUpdaterClientBootstrapper.register(factory);
         // Put the static site and access handler service accounts back to their allowed roles at every boot.
         ServiceAccountRoleResetBootstrapper.register(factory);
+        // Give clients that call the Keycloak Admin REST API the scope Keycloak 26.8 requires, at every boot.
+        AdminApiScopeBootstrapper.register(factory);
     }
 
     @Override
