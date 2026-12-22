@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
 import org.testcontainers.containers.Network;
+import au.org.raid.iam.inttest.TestImages;
 import org.testcontainers.containers.PostgreSQLContainer;
 
 import java.util.ArrayList;
@@ -51,7 +52,7 @@ class HarvestClientIntegrationTest {
         jwks = JwksServer.start();
         jwks.publish(registrationAuthorityKey);
         network = Network.newNetwork();
-        postgres = new PostgreSQLContainer<>("postgres:16-alpine")
+        postgres = new PostgreSQLContainer<>(TestImages.POSTGRES)
                 .withNetwork(network).withNetworkAliases("postgres")
                 .withDatabaseName("keycloak").withUsername("keycloak").withPassword("keycloak");
         postgres.start();

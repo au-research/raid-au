@@ -62,7 +62,7 @@ class ResearcherDeletionIntTest {
     private static final String OTHER_HANDLE = "10.82841/5d3e2a10";
 
     @Container
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16.8")
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>(TestImages.POSTGRES)
             .withDatabaseName("orcid_updater").withUsername("orcid_updater").withPassword("supersecret");
 
     @DynamicPropertySource
