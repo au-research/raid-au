@@ -34,7 +34,7 @@ Rob decided on 2026-12-23:
 
 ## Remaining
 
-- The NFR's one-time check of existing production and demo service points against the validator.
+- The NFR's one-time check of existing service points has no task of its own. Production was checked for format on 2026-10-19 (all 26 hold a well-formed ROR URL, per the ticket's Background). Existence needs no separate check: DataCite publishing looks up the owner on ror.org on every RAiD write, so a service point in use already has a ROR that exists. Demo has not been checked.
 - Nobody has checked whether other agencies' service points all hold a ROR that exists. A record that doesn't stays readable but can't be edited until its owner is corrected.
 - In local dev and CI, ROR lookups go to the mockserver, which knows only `038sjwq14` and `039se3q37`. Editing a seeded service point with any other owner (for example UQ's `00rqy9422`) returns 400 locally.
 - Changelog and release note (docs and process owner).
