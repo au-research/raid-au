@@ -1036,3 +1036,176 @@ describe("buildResearchProjectJsonLd", () => {
     expect(result).not.toHaveProperty("isRelatedTo");
   });
 });
+
+// RAID-855: a contributor or organisation holding several roles is described once.
+// The first Role for an entity (in document order: member, then funder) carries the
+// full Person/Organization node; later Roles reference it by "@type" and "@id" only.
+describe("buildResearchProjectJsonLd member de-duplication (RAID-855)", () => {
+  const ORCID = "https://orcid.org/0009-0003-5419-6248";
+  const ROR = "https://ror.org/04yx6dh41";
+  const POSITION = "https://vocabulary.raid.org/contributor.position.schema/307";
+  const NON_FUNDER_ROLE = "https://vocabulary.raid.org/organisation.role.schema/185";
+  const OTHER_NON_FUNDER_ROLE = "https://vocabulary.raid.org/organisation.role.schema/184";
+  const CREDIT_ROLES = [
+    "https://credit.niso.org/contributor-roles/conceptualization/",
+    "https://credit.niso.org/contributor-roles/data-curation/",
+    "https://credit.niso.org/contributor-roles/formal-analysis/",
+    "https://credit.niso.org/contributor-roles/funding-acquisition/",
+    "https://credit.niso.org/contributor-roles/investigation/",
+    "https://credit.niso.org/contributor-roles/methodology/",
+    "https://credit.niso.org/contributor-roles/project-administration/",
+    "https://credit.niso.org/contributor-roles/writing-original-draft/",
+  ];
+
+  function contributor(id: string, positions: number, creditRoles: string[]) {
+    return {
+      id,
+      schemaUri: "https://orcid.org",
+      position: Array.from({ length: positions }, () => ({
+        schemaUri: "https://vocabulary.raid.org",
+        id: POSITION,
+        startDate: "2025-01-01",
+      })),
+      role: creditRoles.map((roleId) => ({ schemaUri: "https://credit.niso.org", id: roleId })),
+    };
+  }
+
+  function organisation(id: string, roleIds: string[]) {
+    return {
+      id,
+      schemaUri: "https://ror.org",
+      role: roleIds.map((roleId) => ({
+        schemaUri: "https://vocabulary.raid.org",
+        id: roleId,
+        startDate: "2025-01-01",
+      })),
+    };
+  }
+
+  const isFull = (node: { identifier?: unknown }) => node.identifier !== undefined;
+
+  it("describes a contributor with 1 position and 8 CRediT roles once", () => {
+    const raid = minimalRaid();
+    raid.contributor = [contributor(ORCID, 1, CREDIT_ROLES)];
+
+    const { member } = buildResearchProjectJsonLd(raid);
+
+    expect(member).toHaveLength(9);
+    expect(member.filter((role) => isFull(role.member))).toHaveLength(1);
+    expect(member[0].member).toEqual({
+      "@type": "Person",
+      "@id": ORCID,
+      identifier: {
+        "@type": "PropertyValue",
+        propertyID: "https://registry.identifiers.org/registry/orcid",
+        name: "ORCID",
+        value: ORCID,
+      },
+    });
+    for (const role of member.slice(1)) {
+      expect(role.member).toEqual({ "@type": "Person", "@id": ORCID });
+    }
+  });
+
+  it("keeps every Role entry when it de-duplicates the member node", () => {
+    const raid = minimalRaid();
+    raid.contributor = [contributor(ORCID, 1, CREDIT_ROLES.slice(0, 2))];
+
+    const { member } = buildResearchProjectJsonLd(raid);
+
+    expect(member.map((role) => role["@id"])).toEqual([POSITION, CREDIT_ROLES[0], CREDIT_ROLES[1]]);
+    expect(member.map((role) => role.roleName)).toEqual([
+      "Principal or Chief Investigator",
+      "Conceptualization",
+      "Data curation",
+    ]);
+  });
+
+  it("describes an organisation with several non-funder roles once", () => {
+    const raid = minimalRaid();
+    raid.organisation = [organisation(ROR, [NON_FUNDER_ROLE, OTHER_NON_FUNDER_ROLE])];
+
+    const { member } = buildResearchProjectJsonLd(raid);
+
+    expect(member).toHaveLength(2);
+    expect(member.filter((role) => isFull(role.member))).toHaveLength(1);
+    expect(member[0].member.identifier).toBeDefined();
+    expect(member[1].member).toEqual({ "@type": "Organization", "@id": ROR });
+  });
+
+  it("describes an organisation holding a funder and a non-funder role once across both arrays", () => {
+    const raid = minimalRaid();
+    raid.organisation = [organisation(ROR, [FUNDER_ORGANISATION_ROLE, NON_FUNDER_ROLE])];
+
+    const { member, funder } = buildResearchProjectJsonLd(raid);
+
+    expect(member).toHaveLength(1);
+    expect(funder).toHaveLength(1);
+    const fullNodes = [...member, ...funder].filter((role) => isFull(role.member));
+    expect(fullNodes).toHaveLength(1);
+    // Document order is member first, so the member Role carries the full node.
+    expect(member[0].member.identifier).toBeDefined();
+    expect(funder[0].member).toEqual({ "@type": "Organization", "@id": ROR });
+  });
+
+  it("describes an organisation with only funder roles once", () => {
+    const raid = minimalRaid();
+    raid.organisation = [organisation(ROR, [FUNDER_ORGANISATION_ROLE, FUNDER_ORGANISATION_ROLE])];
+
+    const { member, funder } = buildResearchProjectJsonLd(raid);
+
+    expect(member).toHaveLength(0);
+    expect(funder).toHaveLength(2);
+    expect(isFull(funder[0].member)).toBe(true);
+    expect(funder[1].member).toEqual({ "@type": "Organization", "@id": ROR });
+  });
+
+  it("keeps the resolved ROR name on the full organisation node only", () => {
+    const raid = minimalRaid();
+    raid.organisation = [
+      { ...organisation(ROR, [NON_FUNDER_ROLE, FUNDER_ORGANISATION_ROLE]), rorDetails: { name: "QCIF Ltd." } } as never,
+    ];
+
+    const { member, funder } = buildResearchProjectJsonLd(raid);
+
+    expect(member[0].member.name).toBe("QCIF Ltd.");
+    expect(funder[0].member).not.toHaveProperty("name");
+  });
+
+  it("leaves a single-role contributor and organisation fully described", () => {
+    const raid = minimalRaid();
+    raid.contributor = [contributor(ORCID, 1, [])];
+    raid.organisation = [organisation(ROR, [NON_FUNDER_ROLE])];
+
+    const { member } = buildResearchProjectJsonLd(raid);
+
+    expect(member).toHaveLength(2);
+    expect(member.every((role) => isFull(role.member))).toBe(true);
+  });
+
+  it("describes each of several entities once, independently", () => {
+    const otherOrcid = "https://orcid.org/0000-0002-4582-7728";
+    const raid = minimalRaid();
+    raid.contributor = [contributor(ORCID, 1, CREDIT_ROLES.slice(0, 2)), contributor(otherOrcid, 1, CREDIT_ROLES.slice(0, 1))];
+    raid.organisation = [organisation(ROR, [NON_FUNDER_ROLE, OTHER_NON_FUNDER_ROLE, FUNDER_ORGANISATION_ROLE])];
+
+    const { member, funder } = buildResearchProjectJsonLd(raid);
+
+    const all = [...member, ...funder];
+    for (const id of [ORCID, otherOrcid, ROR]) {
+      const roles = all.filter((role) => role.member["@id"] === id);
+      expect(roles.filter((role) => isFull(role.member))).toHaveLength(1);
+      expect(roles.length).toBeGreaterThan(1);
+    }
+    expect(all.filter((role) => role.member["@id"] === otherOrcid)).toHaveLength(2);
+  });
+
+  it("does not share a member object between Role entries", () => {
+    const raid = minimalRaid();
+    raid.contributor = [contributor(ORCID, 1, CREDIT_ROLES.slice(0, 1))];
+
+    const { member } = buildResearchProjectJsonLd(raid);
+
+    expect(member[1].member).not.toBe(member[0].member);
+  });
+});
