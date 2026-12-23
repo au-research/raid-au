@@ -3,6 +3,7 @@ package au.org.raid.api.service;
 import au.org.raid.api.factory.ServicePointFactory;
 import au.org.raid.api.factory.record.ServicePointRecordFactory;
 import au.org.raid.api.repository.ServicePointRepository;
+import au.org.raid.api.validator.ServicePointValidator;
 import au.org.raid.idl.raidv2.model.PublicServicePoint;
 import au.org.raid.idl.raidv2.model.ServicePoint;
 import au.org.raid.idl.raidv2.model.ServicePointCreateRequest;
@@ -25,8 +26,12 @@ public class ServicePointService {
     private final ServicePointRecordFactory servicePointRecordFactory;
     private final ServicePointFactory servicePointFactory;
     private final RepositoryService repositoryService;
+    private final ServicePointValidator servicePointValidator;
 
     public ServicePoint create(final ServicePointCreateRequest servicePoint) {
+        // Validate before creating the DataCite repository, so a rejected request leaves nothing behind
+        servicePointValidator.validateIdentifierOwner(servicePoint.getIdentifierOwner());
+
         final var password = RandomStringUtils.insecure().nextAlphanumeric(20);
 
         final var repository = repositoryService.create(servicePoint.getName(), password);
@@ -39,6 +44,8 @@ public class ServicePointService {
     }
 
     public ServicePoint update(final ServicePointUpdateRequest servicePoint) {
+        servicePointValidator.validateIdentifierOwner(servicePoint.getIdentifierOwner());
+
         final var record = servicePointRecordFactory.create(servicePoint);
         return servicePointFactory.create(servicePointRepository.update(record));
     }
