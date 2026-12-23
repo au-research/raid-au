@@ -3,7 +3,9 @@ package au.org.raid.api.service;
 import au.org.raid.api.factory.ServicePointFactory;
 import au.org.raid.api.factory.record.ServicePointRecordFactory;
 import au.org.raid.api.model.datacite.repository.*;
+import au.org.raid.api.exception.ValidationException;
 import au.org.raid.api.repository.ServicePointRepository;
+import au.org.raid.api.validator.ServicePointValidator;
 import au.org.raid.db.jooq.tables.records.ServicePointRecord;
 import au.org.raid.idl.raidv2.model.PublicServicePoint;
 import au.org.raid.idl.raidv2.model.ServicePoint;
@@ -22,6 +24,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.hasLength;
 import static org.mockito.Mockito.*;
@@ -36,6 +39,8 @@ class ServicePointServiceTest {
     private ServicePointFactory servicePointFactory;
     @Mock
     private RepositoryService repositoryService;
+    @Mock
+    private ServicePointValidator servicePointValidator;
     @InjectMocks
     private ServicePointService servicePointService;
 
@@ -80,6 +85,51 @@ class ServicePointServiceTest {
         assertThat(result, is(servicePoint));
         assertThat(passwordCaptor.getValue(), hasLength(20));
         verify(servicePointRecordFactory).create(request, repositorySymbol, prefix, passwordCaptor.getValue());
+        verify(servicePointValidator).validateIdentifierOwner(request.getIdentifierOwner());
+    }
+
+    @Test
+    @DisplayName("create() with an invalid owner creates no DataCite repository and no service point")
+    void createWithInvalidOwnerCreatesNothing() {
+        final var request = new ServicePointCreateRequest()
+                .name("Test Service Point")
+                .identifierOwner("not-a-ror");
+        doThrow(new ValidationException(List.of())).when(servicePointValidator).validateIdentifierOwner("not-a-ror");
+
+        assertThrows(ValidationException.class, () -> servicePointService.create(request));
+
+        verifyNoInteractions(repositoryService, servicePointRecordFactory, servicePointRepository, servicePointFactory);
+    }
+
+    @Test
+    @DisplayName("update() with an invalid owner leaves the stored service point unchanged")
+    void updateWithInvalidOwnerUpdatesNothing() {
+        final var request = new ServicePointUpdateRequest()
+                .id(123L)
+                .identifierOwner("not-a-ror");
+        doThrow(new ValidationException(List.of())).when(servicePointValidator).validateIdentifierOwner("not-a-ror");
+
+        assertThrows(ValidationException.class, () -> servicePointService.update(request));
+
+        verifyNoInteractions(servicePointRecordFactory, servicePointRepository, servicePointFactory);
+    }
+
+    @Test
+    @DisplayName("reads do not validate the identifier owner, so a stored non-ROR owner stays readable")
+    void readsDoNotValidate() {
+        final var record = new ServicePointRecord().setId(123L).setIdentifierOwner("not-a-ror");
+        when(servicePointRepository.findById(123L)).thenReturn(Optional.of(record));
+        when(servicePointRepository.findAll()).thenReturn(List.of(record));
+        when(servicePointRepository.findByGroupId("group")).thenReturn(Optional.of(record));
+        when(servicePointFactory.create(record)).thenReturn(new ServicePoint());
+        when(servicePointFactory.createPublic(record)).thenReturn(new PublicServicePoint());
+
+        servicePointService.findById(123L);
+        servicePointService.findAll();
+        servicePointService.findAllPublic();
+        servicePointService.findByGroupId("group");
+
+        verifyNoInteractions(servicePointValidator);
     }
 
     @Test
@@ -96,6 +146,7 @@ class ServicePointServiceTest {
         when(servicePointFactory.create(updated)).thenReturn(servicePoint);
 
         assertThat(servicePointService.update(input), is(servicePoint));
+        verify(servicePointValidator).validateIdentifierOwner(input.getIdentifierOwner());
     }
 
     @Test
