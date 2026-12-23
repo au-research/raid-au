@@ -1,4 +1,8 @@
 import { Contributor } from "@/generated/raid";
+import {
+  contributorStatusLabel,
+  isContributorAuthenticated,
+} from "@/utils/contributor-utils/contributor-status";
 import { Button } from "@mui/material";
 
 interface ContributorWithStatus extends Contributor {
@@ -11,29 +15,16 @@ export function OrcidButton({
 }: {
   contributor: ContributorWithStatus;
 }) {
-  // Define status constants
-  const STATUS = {
-    AUTHENTICATED: "AUTHENTICATED",
-    UNAUTHENTICATED: "UNAUTHENTICATED",
-    AWAITING_AUTHENTICATION: "AWAITING_AUTHENTICATION",
-    AUTHENTICATION_FAILED: "AUTHENTICATION_FAILED",
-  };
+  const isAuthenticated = isContributorAuthenticated(contributor.status);
+  const statusLabel = contributorStatusLabel(contributor.status);
 
-  // Get status directly
-  const status = contributor.status || "";
-  const isAuthenticated = status === STATUS.AUTHENTICATED;
-
-  // Create a mapping for status display texts
-  const statusDisplayText = {
-    [STATUS.UNAUTHENTICATED]: `${contributor.id} (unauthenticated)`,
-    [STATUS.AWAITING_AUTHENTICATION]: `${contributor.id} (awaiting authentication)`,
-    [STATUS.AUTHENTICATION_FAILED]: `${contributor.id} (authentication failed)`,
-  };
-
-  // Determine button label based on authentication status
-  const buttonLabel = isAuthenticated
-    ? contributor.id
-    : statusDisplayText[status] || "";
+  // The iD always shows. A status other than AUTHENTICATED is added after it,
+  // and a missing or unrecognised status leaves the iD on its own rather than
+  // an empty button.
+  const buttonLabel =
+    !isAuthenticated && statusLabel
+      ? `${contributor.id} (${statusLabel})`
+      : (contributor.id ?? "");
 
   return (
     <Button
