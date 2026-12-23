@@ -32,6 +32,12 @@ export const API_CONSTANTS = {
     get ACCEPT() { return svc().invite ? `${svc().invite}/invite/accept` : undefined; },
     get REJECT() { return svc().invite ? `${svc().invite}/invite/reject` : undefined; },
   },
+  ORCID_UPDATER: {
+    // No trailing slash. Undefined when this environment has no updater.
+    get BASE() {
+      return svc().orcidUpdater?.trim().replace(/\/+$/, "") || undefined;
+    },
+  },
   DOI: {
     REGISTRATION: (handle: string) => `https://doi.org/doiRA/${handle}`,
     CROSS_REF: (handle: string) => `https://api.crossref.org/works/${handle}`,

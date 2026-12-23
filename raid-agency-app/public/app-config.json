@@ -22,7 +22,8 @@
   "services": {
     "invite": "https://invite.test.raid.org.au",
     "staticProd": "https://static.prod.raid.org.au",
-    "staticBase": "https://static.{env}.raid.org.au"
+    "staticBase": "https://static.{env}.raid.org.au",
+    "orcidUpdater": "http://localhost:8090"
   },
   "app": {
     "orcid": {

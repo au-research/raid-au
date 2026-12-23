@@ -21,7 +21,8 @@ The app is configured at runtime via a single `app-config.json` file fetched on 
   },
   "services": {
     "staticProd": "https://static.prod.example.org",
-    "staticBase": "https://static.{env}.example.org"
+    "staticBase": "https://static.{env}.example.org",
+    "orcidUpdater": "https://orcid-updater.{env}.example.org"
   },
   "app": {
     "orcid": {
@@ -43,6 +44,7 @@ URL fields must be absolute `http` or `https` URLs. See [Troubleshooting configu
 
 **Optional fields:**
 - `services.invite` — omit if the invite feature is disabled
+- `services.orcidUpdater` — the base URL of your registration agency's ORCID updater, with no trailing slash. When set, the contributor form shows an optional email field for ORCID iDs, and the app asks the updater to invite the contributor after the RAiD is saved. Omit it if you do not run an updater: the field is then hidden and no invitation is sent. The updater accepts browser calls only from the app URL it is configured with (`ORCID_UPDATER_APP_BASE_URL`), so each environment needs its own updater address
 - `googleAnalytics` — omit or leave empty if not used
 - `branding` — omit entirely to use built-in defaults, or override individual fields
 

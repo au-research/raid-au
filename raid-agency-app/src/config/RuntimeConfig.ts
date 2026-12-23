@@ -19,6 +19,9 @@ export interface RuntimeConfig {
     invite?: string;
     staticProd?: string;
     staticBase?: string;
+    // The RA's ORCID updater (RAID-977). Optional: without it the app hides
+    // the contributor email field and sends no invitations.
+    orcidUpdater?: string;
   };
   app: {
     orcid: {
