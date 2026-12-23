@@ -1,4 +1,4 @@
-# Proposal: validate a RAiD's new owner on update
+# Proposal: reject a RAiD update that changes its owner or service point
 
 - Status: draft ticket, awaiting approval before it is created in JIRA
 - Found while working on: [RAID-984](https://ardc.atlassian.net/browse/RAID-984) (service point owner must be a ROR), PR [#860](https://github.com/au-research/raid-au/pull/860)
@@ -6,94 +6,129 @@
 
 ## 1. Finding
 
-A RAiD update can change `identifier.owner.id`, which moves the RAiD to another organisation. This is an intended feature (Rob, 2026-12-23).
+A RAiD's service point and owner are fixed when it is minted:
 
-The new owner is checked only by bean validation from `raid-openapi-3.1.yaml`: `Owner.id` has `pattern: "^https:\/\/ror[.]org/.*$"`. Any value under `https://ror.org/` passes, including a ROR that does not exist. DataCite publishing then looks up the owner's name on ror.org (`DatacitePublisherFactory`), that lookup fails, and the client gets a 502 that blames an upstream outage for its own mistake.
+- `IdFactory` sets `identifier.owner.id` from the service point's `identifierOwner` and `identifier.owner.servicePoint` from the service point.
+- The service point decides the DOI's DataCite repository and prefix, and who can edit the RAiD (`RaidAuthorizationService.servicePointOwner` checks the stored service point).
+- A RAiD cannot be moved through the API, and it cannot be updated to reflect an out-of-band change to the underlying DataCite repository, such as a transfer in Fabrica (Rob, 2026-12-23). Earlier tickets reach the same conclusion: [RAID-139](https://ardc.atlassian.net/browse/RAID-139) (move a RAiD between service points) and [RAID-138](https://ardc.atlassian.net/browse/RAID-138) (move a RAiD to another RA). No procedure for a move is documented.
 
-On create, the owner always comes from the service point (`IdFactory`), which RAID-984 checks for format and existence.
+The update endpoint does not enforce this. `RaidService.update` takes both values from the request body:
+
+- `identifier.owner.id` is checked only by bean validation from `raid-openapi-3.1.yaml` (`pattern: "^https:\/\/ror[.]org/.*$"`). Any value under `https://ror.org/` is saved, so the public owner can name an organisation that neither controls the RAiD nor holds its DOI.
+- `identifier.owner.servicePoint` chooses which repository's credentials are sent to DataCite for `PUT /dois/{handle}`, and the new value is saved.
 
 ### Evidence from a local probe
 
-A throwaway integration test was run against the dev profile on 2026-12-23. It minted a RAiD (owner `https://ror.org/038sjwq14`), then sent an update that changed only `identifier.owner.id`. The probe was not committed.
+A throwaway integration test was run against the dev profile on 2026-12-23. It minted a RAiD on service point 20000000 (owner `https://ror.org/038sjwq14`), then sent updates that changed only `identifier.owner.id`. The probe was not committed.
 
 | New owner | Response | Stored afterwards |
 |---|---|---|
-| another real ROR (`https://ror.org/039se3q37`) | 200 | version 2 with the new owner (intended) |
-| well-formed ROR that does not exist (`https://ror.org/000000000`) | **502** "Upstream service unavailable" | version 1, unchanged |
+| another real ROR (`https://ror.org/039se3q37`) | 200 | version 2 with the new owner, still on service point 20000000 |
+| well-formed ROR that does not exist (`https://ror.org/000000000`) | 502 "Upstream service unavailable" (DataCite publisher name lookup on ror.org fails) | version 1, unchanged |
 | `not-a-ror` | 400, `identifier.owner.id` `invalidValue` | version 1, unchanged |
 
-The 502 tells the caller to retry rather than fix the request. Nothing is saved, so the data is safe.
-
-The loose pattern also accepts malformed values such as `https://ror.org/abc` or `https://ror.org/038SJWQ14`. These were not probed. In demo, stage and prod they would fail the same way, with the ror.org lookup returning 404 and the client getting a 502.
+The first row is the problem: the owner changed and nothing else did.
 
 ### Not verified
 
-- Demo, stage and prod use the real ror.org rather than the dev mockserver. The code path is the same, but the 502 has not been reproduced there.
+- Changing `identifier.owner.servicePoint` was not probed. When the new service point's repository does not hold the DOI, DataCite is expected to reject the `PUT`, which the API would return as a 502. When it does, the change would be saved.
+- How many stored RAiDs already have an owner that differs from their service point's owner is unknown. A RAiD can drift through an update like the probe's, or when its service point's owner is changed later ([RAID-137](https://ardc.atlassian.net/browse/RAID-137)).
 
 ## 2. Proposed behaviour
 
-When an update changes the owner, check the new value with the same rule RAID-984 uses for the service point owner:
+On update, compare the request with the stored version being edited:
 
-| New owner | Response |
+| Request | Response |
 |---|---|
-| not `^https://ror\.org/[0-9a-z]{9}$` | 400, `identifier.owner.id` `invalidValue` |
-| well-formed, but ror.org answers 404 | 400, `identifier.owner.id` `notFound` |
-| ror.org unreachable, or answers anything other than 200 or 404 | 503, `ResolverUnavailable` |
+| `identifier.owner.servicePoint` differs from the stored value | 400, `identifier.owner.servicePoint` `invalidValue` |
+| `identifier.owner.id` equals the stored owner | accepted |
+| `identifier.owner.id` equals the service point's current `identifierOwner` | accepted |
+| `identifier.owner.id` is anything else | 400, `identifier.owner.id` `invalidValue` |
 
-An update that keeps the stored owner is not sent to ror.org, following the RAID-935 pattern for unchanged related objects. RAiDs whose stored owner predates the rule can still be edited.
+- No call to ror.org is needed. The service point's owner was checked when the service point was saved (RAID-984).
+- A RAiD that has already drifted stays editable: sending back its stored owner is accepted.
+- Accepting the service point's current owner lets a drifted RAiD be brought back in line by an ordinary update.
+- The rule applies to every caller, operators included.
+- The checks run before anything is saved or sent to DataCite. The stored version is already read on update (`raidHistoryService.findByHandleAndVersion`), as the RAID-935 related-object checks do.
 
-The format and existence rule from RAID-984 (`ServicePointValidator`) can be shared rather than copied.
+### Open decision
+
+Whether to accept the service point's current owner (rows 2 and 3) or only the stored owner. Accepting both is recommended above.
 
 ## 3. Draft ticket
 
 **Type:** Bug
-**Summary:** A RAiD update with an unknown owner ROR returns 502 instead of 400
+**Summary:** A RAiD update can change its owner and service point, which the RAiD Service cannot honour
 
 **Description:**
 
 Summary
-A RAiD update can move the RAiD to another organisation by changing identifier.owner.id. That is intended. But the new owner is only checked against the loose pattern ^https://ror[.]org/.*$, so a ROR that does not exist gets through validation and fails later in the DataCite publisher lookup. The client gets 502 "Upstream service unavailable" for its own mistake. This story validates a changed owner the same way RAID-984 validates the service point owner.
+A RAiD's service point and owner are fixed when it is minted: the service point decides the DataCite repository, the prefix and who can edit it. But the update endpoint saves whatever identifier.owner.id and identifier.owner.servicePoint the client sends. An update can relabel the public owner as another organisation while nothing else changes. This story rejects an update that changes either value.
 
 Background
-Confirmed from source (2026-12-23): the only check on identifier.owner.id on update is the 3.1 spec pattern. DatacitePublisherFactory looks up the owner's name on ror.org.
-Confirmed by local probe (2026-12-23, dev profile, see the linked proposal): changing the owner to https://ror.org/000000000 returned 502 and saved nothing. Changing it to another real ROR returned 200, as intended.
-Decision (Rob, 2026-12-23): moving a RAiD to another organisation by update is a feature. This story does not restrict it.
-Create is not affected: the owner comes from the service point, which RAID-984 validates.
+Decision (Rob, 2026-12-23): a RAiD cannot be moved through the API, and cannot be updated to reflect an out-of-band change to its DataCite repository. See also RAID-139 and RAID-138.
+Confirmed from source (2026-12-23): RaidService.update takes the owner and service point from the request body. The owner is only checked against the 3.1 spec pattern ^https://ror[.]org/.*$. The service point chooses which repository's credentials are sent to DataCite.
+Confirmed by local probe (2026-12-23, dev profile, see the linked proposal): changing only the owner to another real ROR returned 200 and saved it, with the service point unchanged. Changing it to a ROR that does not exist returned 502 and saved nothing.
+Not verified: changing the service point; how many stored RAiDs already have an owner that differs from their service point's owner.
 
 Acceptance criteria
 ```gherkin
-Feature: A RAiD's new owner is validated on update
+Feature: A RAiD's owner and service point cannot be changed by update
 
-  Scenario: an update that moves the RAiD to another existing ROR succeeds
-    Given an existing RAiD whose owner is "https://ror.org/038sjwq14"
-    When the user updates it with identifier.owner.id "https://ror.org/039se3q37"
+  Background:
+    Given service point 20000000 whose owner is "https://ror.org/038sjwq14"
+    And an existing RAiD on service point 20000000 whose owner is "https://ror.org/038sjwq14"
+
+  Scenario: an update that keeps the owner and service point succeeds
+    When the user updates the RAiD's title
     Then the response status is 200
-    And the stored owner is "https://ror.org/039se3q37"
+    And the stored owner is "https://ror.org/038sjwq14"
 
-  Scenario Outline: an update with an invalid new owner is rejected
-    Given an existing RAiD
-    When the user updates it with identifier.owner.id "<value>"
+  Scenario Outline: an update that changes the owner is rejected
+    When the user updates the RAiD with identifier.owner.id "<value>"
     Then the response status is 400
-    And the failure is on field "identifier.owner.id" with errorType "<errorType>"
+    And the failure is on field "identifier.owner.id" with errorType "invalidValue"
     And the stored RAiD is unchanged
+    And nothing is sent to DataCite
 
     Examples:
-      | value                     | errorType    |
-      | https://ror.org/000000000 | notFound     |
-      | https://ror.org/abc       | invalidValue |
+      | value                     |
+      | https://ror.org/039se3q37 |
+      | https://ror.org/000000000 |
 
-  Scenario: an update that keeps the stored owner does not call ror.org
-    Given an existing RAiD
-    When the user updates its title and sends back the stored identifier.owner.id
+  Scenario: an update that changes the service point is rejected
+    Given service point 20000001
+    When the user updates the RAiD with identifier.owner.servicePoint 20000001
+    Then the response status is 400
+    And the failure is on field "identifier.owner.servicePoint" with errorType "invalidValue"
+    And the stored RAiD is unchanged
+    And nothing is sent to DataCite
+
+  Scenario: a RAiD whose owner differs from its service point's owner stays editable
+    Given an existing RAiD on service point 20000000 whose stored owner is "https://ror.org/039se3q37"
+    When the user updates the RAiD's title and sends back the stored owner
     Then the response status is 200
-    And the API does not look up the owner on ror.org during validation
+
+  Scenario: a drifted RAiD can be brought back to its service point's owner
+    Given an existing RAiD on service point 20000000 whose stored owner is "https://ror.org/039se3q37"
+    When the user updates the RAiD with identifier.owner.id "https://ror.org/038sjwq14"
+    Then the response status is 200
+    And the stored owner is "https://ror.org/038sjwq14"
 ```
 
 Non-functional requirements
 Robust testing: an automated regression-guard suite in the existing integration tests covers the scenarios above.
-No manual migrations: this applies and is complied with. The change affects new writes only. A stored owner that predates the rule stays editable while it is unchanged.
+No manual migrations: this applies and is complied with. Stored RAiDs are not changed. One read-only query per environment is listed under Tasks.
 
 Tasks
-[ ] Dev: validate a changed identifier.owner.id on update with the RAID-984 format and existence rule, sharing ServicePointValidator's logic.
-[ ] Dev: integration tests for the scenarios above.
+[ ] Dev: on update, reject a changed identifier.owner.servicePoint, and an identifier.owner.id that is neither the stored owner nor the service point's current owner, before saving or calling DataCite.
+[ ] Dev: unit and integration tests for the scenarios above.
+[ ] Dev: read-only query in demo, stage and prod for RAiDs whose owner differs from their service point's owner; report the counts on this ticket.
 [ ] Action item (docs and process owner): changelog and release note.
+
+## 4. Related, not in scope
+
+These are noted for separate tickets, if wanted:
+
+- RAID-139 is Done, but no procedure exists for moving a RAiD, and the RAiD Service cannot reflect a Fabrica transfer. Its outcome could be recorded as "not supported".
+- When a service point's owner changes (RAID-137), RAiDs already minted there keep the old owner.
