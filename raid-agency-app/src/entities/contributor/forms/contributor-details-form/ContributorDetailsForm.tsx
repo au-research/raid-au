@@ -1,4 +1,5 @@
 import { DisplayItem } from "@/components/display-item";
+import { ContributorEmailField } from "@/entities/contributor/forms/contributor-email-field";
 import { CheckboxField } from "@/components/fields/CheckboxField";
 import ORCIDLookup from "@/containers/orcid-lookup/ORCID";
 import { Contributor } from "@/generated/raid";
@@ -16,7 +17,7 @@ import {
 } from "@mui/material";
 import React from "react";
 import { useState } from "react";
-import { useFormContext } from "react-hook-form";
+import { useFormContext, useWatch } from "react-hook-form";
 
 function FieldGrid({ index, data }: { index: number; data: Contributor[] }) {
   const { setValue, getValues, formState: { errors } } = useFormContext();
@@ -31,6 +32,11 @@ function FieldGrid({ index, data }: { index: number; data: Contributor[] }) {
   const [isEditingIdentifier, setIsEditingIdentifier] = useState(false);
   const showEditableWidget = !isExisting || isEditingIdentifier;
   const identifierId: string | undefined = getValues(`contributor.${index}.id`);
+  // Reactive copy of the iD, so the email field appears as soon as a valid
+  // ORCID iD is entered.
+  const watchedIdentifierId: string | undefined = useWatch({
+    name: `contributor.${index}.id`,
+  });
   // ISNI has no authentication flow, so only an ORCID iD carries a status label.
   const statusLabel = isIsni
     ? undefined
@@ -82,6 +88,12 @@ function FieldGrid({ index, data }: { index: number; data: Contributor[] }) {
           </Stack>
         </Grid>
       )}
+
+      {/* Keyed by iD so a corrected iD starts with an empty email. */}
+      <ContributorEmailField
+        key={watchedIdentifierId}
+        contributorId={watchedIdentifierId}
+      />
 
       <CheckboxField
         name={`contributor.${index}.leader`}
