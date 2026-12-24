@@ -12,6 +12,7 @@ import { UsageTerms } from "@/pages/usage-terms";
 import { RouteObject } from "react-router-dom";
 import { ROUTES } from "@/constants/routes";
 import OrcidSuccess from "@/pages/orcid-success/orcid-success";
+import { OrcidCallback, OrcidInvitation } from "@/pages/orcid-researcher";
 
 export const otherRoutes: RouteObject[] = [
   {
@@ -75,6 +76,16 @@ export const otherRoutes: RouteObject[] = [
         <OrcidSuccess />
       </>
     ),
+  },
+  {
+    // Researcher pages (RAID-977). A researcher reaches these from an email
+    // and is not a RAiD user, so they are public and have no navigation bar.
+    path: ROUTES.INVITATION,
+    element: <OrcidInvitation />,
+  },
+  {
+    path: ROUTES.ORCID_CALLBACK,
+    element: <OrcidCallback />,
   },
   {
     path: ROUTES.API_KEY,
