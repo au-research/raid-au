@@ -37,3 +37,6 @@ coverage
 
 # Playwright auth state (contains session tokens - never commit)
 e2e/.auth/
+e2e/qa-results/
+e2e/qa-report/
+e2e/run-results.txt

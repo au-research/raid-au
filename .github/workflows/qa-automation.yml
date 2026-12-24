@@ -1,0 +1,47 @@
+name: QA automation
+
+# Runs the QA Playwright checks against deployed sites.
+# Production checks are read only (search only, nothing is saved).
+# The test user exists on the test environment, so sign-in checks use the test site.
+on:
+  workflow_dispatch:
+    inputs:
+      app_url:
+        description: "RAiD app address (leave empty for https://app.test.raid.org.au)"
+        type: string
+        default: ""
+  schedule:
+    - cron: "0 19 * * *" # nightly, 19:00 UTC (the developers can change this)
+
+jobs:
+  qa-automation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Report only for now. The developers decide whether a failure blocks a release.
+    continue-on-error: true
+    defaults:
+      run:
+        working-directory: raid-agency-app
+    env:
+      RAID_APP_URL: ${{ github.event.inputs.app_url }}
+      RAID_TEST_USER: ${{ secrets.RAID_TEST_USER }}
+      RAID_TEST_PASSWORD: ${{ secrets.RAID_TEST_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: raid-agency-app/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Run QA checks
+        run: npx playwright test --config e2e/playwright.raid.config.ts
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-automation-report
+          path: |
+            raid-agency-app/e2e/qa-report/
+            raid-agency-app/e2e/qa-results/
