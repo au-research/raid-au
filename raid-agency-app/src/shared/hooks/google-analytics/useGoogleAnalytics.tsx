@@ -8,10 +8,24 @@ declare global {
   }
 }
 
+/**
+ * Pages whose address carries a secret: an invitation token (`/invitations/...`)
+ * or ORCID's one-time `code` and `state` (`/orcid/callback`). Google Analytics
+ * reports the page address, so it must not run on these pages (RAID-977).
+ */
+export const isResearcherPath = (pathname: string): boolean =>
+  pathname.startsWith("/invitations/") ||
+  pathname === "/orcid/callback" ||
+  pathname.startsWith("/orcid/callback/");
+
 export const useGoogleAnalytics = () => {
   const { googleAnalytics } = useRuntimeConfig();
 
   useEffect(() => {
+    // A researcher arrives from an email or from ORCID with a full page load,
+    // so not starting analytics here keeps the address out of it.
+    if (isResearcherPath(window.location.pathname)) return;
+
     const hostname = window.location.hostname;
     const isProduction = import.meta.env.PROD || hostname.includes('prod');
     const isDemo = hostname.includes('demo');
