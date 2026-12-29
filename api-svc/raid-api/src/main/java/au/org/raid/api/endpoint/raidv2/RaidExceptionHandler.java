@@ -154,7 +154,7 @@ public class RaidExceptionHandler extends ResponseEntityExceptionHandler {
     uncaught RestClientException, from any outbound-call failure - ResourceAccessException
     (connect/read timeout, DNS failure, connection refused), HttpServerErrorException (5xx), and
     HttpClientErrorException (4xx, since it extends RestClientException). Mint (via ROR/DataCite,
-    RaidService.mintHandle's 422-retry aside - those are caught and retried there and never reach
+    RaidService.mint's 422-retry aside - those are caught and retried there and never reach
     this handler) is the primary case, but this also covers e.g. DataciteRepositoryClient during
     service-point provisioning or RaidUpgradeService. Falling through to defaultExceptionHandler
     previously produced an opaque, empty-body 500; this returns a structured 502 so the caller

@@ -89,7 +89,7 @@ public class DataciteResyncFlagIntegrationTest extends AbstractIntegrationTest {
         assert mintedRaid != null;
         final var handle = new Handle(mintedRaid.getIdentifier().getId()).toString();
 
-        // Mint already clears the flag as part of RaidService.mintHandle; sanity check the
+        // A newly-minted raid starts unflagged; sanity check the
         // starting state is what we expect before moving on to the update-path assertion below.
         assertThat(getResyncRequired(handle))
                 .as("newly-minted raid should not be flagged for resync")

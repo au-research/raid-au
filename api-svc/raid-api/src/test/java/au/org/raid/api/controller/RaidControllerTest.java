@@ -31,6 +31,7 @@ import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.security.core.context.SecurityContext;
@@ -131,6 +132,45 @@ class RaidControllerTest {
                     .andExpect(jsonPath("$.title", Matchers.is("Internal server error")))
                     .andExpect(jsonPath("$.detail", Matchers.is("A database error occurred. Please try again later.")))
                     .andReturn();
+
+            verifyFindServicePointId.get();
+        }
+    }
+
+    @Test
+    void mintRaid_ReturnsRedactedInternalServerErrorWhenEveryHandleIsTaken() throws Exception {
+        final var raid = APIFixtures.newCreateRequest();
+
+        try (MockedStatic<SecurityContextHolder> securityContextHolder = Mockito.mockStatic(SecurityContextHolder.class)) {
+
+            final var jwt = getJwt();
+            final var verifyFindServicePointId = mockFindServicePointId();
+
+            final var jwtAuthenticationToken = mock(JwtAuthenticationToken.class);
+            when(jwtAuthenticationToken.getToken()).thenReturn(jwt);
+
+            final var securityContext = mock(SecurityContext.class);
+            when(securityContext.getAuthentication()).thenReturn(jwtAuthenticationToken);
+
+            securityContextHolder.when(SecurityContextHolder::getContext).thenReturn(securityContext);
+            // What RaidService.mint throws once every retry has hit a handle that is already saved
+            doThrow(new DuplicateKeyException(
+                    "duplicate key value violates unique constraint \"raid_pkey\""))
+                    .when(raidService).mint(any(RaidCreateRequest.class), eq(SERVICE_POINT_ID));
+
+            final var result = mockMvc.perform(post("/raid/")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(raid))
+                            .characterEncoding("utf-8"))
+                    .andExpect(status().isInternalServerError())
+                    .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                    .andExpect(jsonPath("$.status", Matchers.is(500)))
+                    .andExpect(jsonPath("$.title", Matchers.is("Internal server error")))
+                    .andExpect(jsonPath("$.detail", Matchers.is("An unexpected error occurred. Please try again later.")))
+                    .andReturn();
+
+            // no database internals reach the client
+            assertThat(result.getResponse().getContentAsString(), Matchers.not(Matchers.containsString("raid_pkey")));
 
             verifyFindServicePointId.get();
         }

@@ -37,12 +37,15 @@ import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.HttpClientErrorException;
 
 import java.io.IOException;
@@ -101,6 +104,8 @@ class RaidServiceTest {
     private RaidDtoReadService raidDtoReadService;
     @Mock
     private DataciteResyncRepository dataciteResyncRepository;
+    @Mock
+    private TransactionTemplate transactionTemplate;
     @InjectMocks
     private RaidService raidService;
 
@@ -125,6 +130,7 @@ class RaidServiceTest {
 
         final var id = new Id().id(handle.toString());
 
+        runTransactionsInline();
         when(servicePointRepository.findById(servicePointId)).thenReturn(Optional.of(servicePointRecord));
         when(handleFactory.createWithPrefix(prefix)).thenReturn(handle);
 
@@ -135,16 +141,69 @@ class RaidServiceTest {
         try (MockedStatic<TokenUtil> tokenUtil = Mockito.mockStatic(TokenUtil.class)) {
             tokenUtil.when(TokenUtil::getUserId).thenReturn(userId);
 
-            raidService.mint(createRaidRequest, servicePointId);
-            verify(raidIngestService).create(raidDto);
-            verify(raidRepository).updateMetadata(eq(handle.toString()), anyString());
-            verify(orcidIntegrationService).notifyRaidChanged(raidDto);
+            final var result = raidService.mint(createRaidRequest, servicePointId);
+            assertThat(result, is(raidDto));
+            verify(transactionTemplate).execute(any());
 
-            // the stored status is applied before anything is saved or sent
-            final var inOrder = inOrder(contributorService, dataciteService);
+            // the stored status is applied first; DataCite is the last step, since a registered DOI
+            // can't be deleted if a later step fails
+            final var inOrder = inOrder(contributorService, raidHistoryService, raidIngestService,
+                    raidRepository, keycloakService, dataciteService, orcidIntegrationService);
             inOrder.verify(contributorService).setStatus(createRaidRequest.getContributor());
+            inOrder.verify(raidHistoryService).save(createRaidRequest);
+            inOrder.verify(raidIngestService).create(raidDto);
+            inOrder.verify(raidRepository).updateMetadata(eq(handle.toString()), anyString());
+            inOrder.verify(keycloakService).addHandleToAdminRaids(handle.toString());
             inOrder.verify(dataciteService).mint(createRaidRequest, handle.toString(), repositoryId, password);
+            inOrder.verify(orcidIntegrationService).notifyRaidChanged(raidDto);
         }
+    }
+
+    @Test
+    @DisplayName("Mint doesn't register a DOI when saving the raid fails")
+    void mintDoesNotRegisterDoiWhenSaveFails() throws IOException {
+        final long servicePointId = 123;
+        final var handle = new Handle("_prefix", "_suffix");
+        final var createRaidRequest = createRaidRequest();
+        final var servicePointRecord = new ServicePointRecord().setPrefix("_prefix");
+        final var exception = new IllegalStateException("database unavailable");
+
+        runTransactionsInline();
+        when(servicePointRepository.findById(servicePointId)).thenReturn(Optional.of(servicePointRecord));
+        when(handleFactory.createWithPrefix("_prefix")).thenReturn(handle);
+        when(idFactory.create(handle.toString(), servicePointRecord)).thenReturn(new Id());
+        when(raidHistoryService.save(createRaidRequest)).thenThrow(exception);
+
+        final var thrown = assertThrows(IllegalStateException.class,
+                () -> raidService.mint(createRaidRequest, servicePointId));
+
+        assertThat(thrown, is(exception));
+        verifyNoInteractions(keycloakService, dataciteService, orcidIntegrationService);
+    }
+
+    @Test
+    @DisplayName("Mint doesn't register a DOI when adding the handle to the user's admin raids fails")
+    void mintDoesNotRegisterDoiWhenKeycloakFails() throws IOException {
+        final long servicePointId = 123;
+        final var handle = new Handle("_prefix", "_suffix");
+        final var createRaidRequest = createRaidRequest();
+        final var servicePointRecord = new ServicePointRecord().setPrefix("_prefix");
+        final var raidDto = new RaidDto().identifier(new Id().id(handle.toString()));
+        final var exception = new IllegalStateException("keycloak unavailable");
+
+        runTransactionsInline();
+        when(servicePointRepository.findById(servicePointId)).thenReturn(Optional.of(servicePointRecord));
+        when(handleFactory.createWithPrefix("_prefix")).thenReturn(handle);
+        when(idFactory.create(handle.toString(), servicePointRecord)).thenReturn(new Id());
+        when(raidHistoryService.save(createRaidRequest)).thenReturn(raidDto);
+        when(mapper.writeValueAsString(raidDto)).thenReturn("{}");
+        doThrow(exception).when(keycloakService).addHandleToAdminRaids(handle.toString());
+
+        final var thrown = assertThrows(IllegalStateException.class,
+                () -> raidService.mint(createRaidRequest, servicePointId));
+
+        assertThat(thrown, is(exception));
+        verifyNoInteractions(dataciteService, orcidIntegrationService);
     }
 
     @Test
@@ -313,7 +372,107 @@ class RaidServiceTest {
     }
 
     @Test
-    @DisplayName("Retries minting handle with Datacite if handle is already in use")
+    @DisplayName("Retries the whole mint with a new handle, in a new transaction, if Datacite already has the handle")
+    void retriesMintWithNewHandle() throws IOException {
+        final long servicePointId = 123;
+        final var prefix = "_prefix";
+        final var takenHandle = new Handle(prefix, "taken");
+        final var freeHandle = new Handle(prefix, "free");
+        final var createRaidRequest = createRaidRequest();
+        final var repositoryId = "repository-id";
+        final var password = "_password";
+
+        final var servicePointRecord = new ServicePointRecord()
+                .setPrefix(prefix)
+                .setRepositoryId(repositoryId)
+                .setPassword(password);
+
+        final var raidDto = new RaidDto().identifier(new Id().id(freeHandle.toString()));
+
+        runTransactionsInline();
+        when(servicePointRepository.findById(servicePointId)).thenReturn(Optional.of(servicePointRecord));
+        when(handleFactory.createWithPrefix(prefix)).thenReturn(takenHandle, freeHandle);
+        when(idFactory.create(anyString(), eq(servicePointRecord))).thenReturn(new Id());
+        when(raidHistoryService.save(createRaidRequest)).thenReturn(raidDto);
+        when(mapper.writeValueAsString(raidDto)).thenReturn("{}");
+        doThrow(new HttpClientErrorException(HttpStatusCode.valueOf(422)))
+                .when(dataciteService).mint(createRaidRequest, takenHandle.toString(), repositoryId, password);
+
+        final var result = raidService.mint(createRaidRequest, servicePointId);
+
+        assertThat(result, is(raidDto));
+        // one transaction per attempt, so the first attempt's writes are rolled back
+        verify(transactionTemplate, times(2)).execute(any());
+        verify(dataciteService).mint(createRaidRequest, freeHandle.toString(), repositoryId, password);
+        verify(orcidIntegrationService, times(1)).notifyRaidChanged(raidDto);
+    }
+
+    @Test
+    @DisplayName("Retries the mint with a new handle, without giving out the taken one, if a raid already has the handle")
+    void retriesMintWhenHandleAlreadySaved() throws IOException {
+        final long servicePointId = 123;
+        final var prefix = "_prefix";
+        final var takenHandle = new Handle(prefix, "taken");
+        final var freeHandle = new Handle(prefix, "free");
+        final var createRaidRequest = createRaidRequest();
+        final var repositoryId = "repository-id";
+        final var password = "_password";
+
+        final var servicePointRecord = new ServicePointRecord()
+                .setPrefix(prefix)
+                .setRepositoryId(repositoryId)
+                .setPassword(password);
+
+        final var takenDto = new RaidDto().identifier(new Id().id(takenHandle.toString()));
+        final var freeDto = new RaidDto().identifier(new Id().id(freeHandle.toString()));
+
+        runTransactionsInline();
+        when(servicePointRepository.findById(servicePointId)).thenReturn(Optional.of(servicePointRecord));
+        when(handleFactory.createWithPrefix(prefix)).thenReturn(takenHandle, freeHandle);
+        when(idFactory.create(anyString(), eq(servicePointRecord))).thenReturn(new Id());
+        when(raidHistoryService.save(createRaidRequest)).thenReturn(takenDto, freeDto);
+        doThrow(new DuplicateKeyException("raid_pkey")).when(raidIngestService).create(takenDto);
+        when(mapper.writeValueAsString(freeDto)).thenReturn("{}");
+
+        final var result = raidService.mint(createRaidRequest, servicePointId);
+
+        assertThat(result, is(freeDto));
+        verify(transactionTemplate, times(2)).execute(any());
+        verify(keycloakService, never()).addHandleToAdminRaids(takenHandle.toString());
+        verify(keycloakService).addHandleToAdminRaids(freeHandle.toString());
+        verify(dataciteService, never()).mint(createRaidRequest, takenHandle.toString(), repositoryId, password);
+        verify(dataciteService).mint(createRaidRequest, freeHandle.toString(), repositoryId, password);
+    }
+
+    @Test
+    @DisplayName("Gives up minting after the maximum number of retries if every handle is already saved")
+    void givesUpMintWhenEveryHandleAlreadySaved() throws IOException {
+        final long servicePointId = 123;
+        final var prefix = "_prefix";
+        final var handle = new Handle(prefix, "taken");
+        final var createRaidRequest = createRaidRequest();
+        final var servicePointRecord = new ServicePointRecord().setPrefix(prefix);
+        final var raidDto = new RaidDto().identifier(new Id().id(handle.toString()));
+        final var exception = new DuplicateKeyException("raid_pkey");
+
+        runTransactionsInline();
+        when(servicePointRepository.findById(servicePointId)).thenReturn(Optional.of(servicePointRecord));
+        when(handleFactory.createWithPrefix(prefix)).thenReturn(handle);
+        when(idFactory.create(handle.toString(), servicePointRecord)).thenReturn(new Id());
+        when(raidHistoryService.save(createRaidRequest)).thenReturn(raidDto);
+        doThrow(exception).when(raidIngestService).create(raidDto);
+
+        final var thrown = assertThrows(DuplicateKeyException.class,
+                () -> raidService.mint(createRaidRequest, servicePointId));
+
+        assertThat(thrown, is(exception));
+        verify(transactionTemplate, times(3)).execute(any());
+        verify(handleFactory, times(3)).createWithPrefix(prefix);
+        verifyNoInteractions(keycloakService, dataciteService, orcidIntegrationService);
+    }
+
+    @Test
+    @DisplayName("Gives up minting after the maximum number of retries if Datacite keeps answering 422")
     void retriesMint() throws IOException {
         final long servicePointId = 123;
         final var prefix = "_prefix";
@@ -328,25 +487,56 @@ class RaidServiceTest {
                 .setRepositoryId(repositoryId)
                 .setPassword(password);
 
-        final var id = new Id();
+        final var raidDto = new RaidDto().identifier(new Id().id(handle.toString()));
 
         final var exception = new HttpClientErrorException(HttpStatusCode.valueOf(422));
 
+        runTransactionsInline();
         when(servicePointRepository.findById(servicePointId)).thenReturn(Optional.of(servicePointRecord));
         when(handleFactory.createWithPrefix(prefix)).thenReturn(handle);
-
-        when(idFactory.create(handle.toString(), servicePointRecord)).thenReturn(id);
+        when(idFactory.create(handle.toString(), servicePointRecord)).thenReturn(new Id());
+        when(raidHistoryService.save(createRaidRequest)).thenReturn(raidDto);
+        when(mapper.writeValueAsString(raidDto)).thenReturn("{}");
 
         doThrow(exception)
                 .when(dataciteService).mint(createRaidRequest, handle.toString(), repositoryId, password);
 
-        assertThrows(exception.getClass(), () -> raidService.mint(createRaidRequest, servicePointId));
+        final var thrown = assertThrows(HttpClientErrorException.class,
+                () -> raidService.mint(createRaidRequest, servicePointId));
 
-        verifyNoInteractions(raidIngestService);
-        verifyNoInteractions(raidHistoryService);
-
+        assertThat(thrown, is(exception));
+        verify(transactionTemplate, times(3)).execute(any());
         verify(handleFactory, times(3)).createWithPrefix(prefix);
         verify(dataciteService, times(3)).mint(createRaidRequest, handle.toString(), repositoryId, password);
+        verifyNoInteractions(orcidIntegrationService);
+    }
+
+    @Test
+    @DisplayName("Doesn't retry the mint when Datacite fails with anything other than 422")
+    void doesNotRetryMintOnOtherClientErrors() throws IOException {
+        final long servicePointId = 123;
+        final var prefix = "_prefix";
+        final var handle = new Handle(prefix, "_suffix");
+        final var createRaidRequest = createRaidRequest();
+
+        final var servicePointRecord = new ServicePointRecord().setPrefix(prefix);
+        final var raidDto = new RaidDto().identifier(new Id().id(handle.toString()));
+        final var exception = new HttpClientErrorException(HttpStatusCode.valueOf(401));
+
+        runTransactionsInline();
+        when(servicePointRepository.findById(servicePointId)).thenReturn(Optional.of(servicePointRecord));
+        when(handleFactory.createWithPrefix(prefix)).thenReturn(handle);
+        when(idFactory.create(handle.toString(), servicePointRecord)).thenReturn(new Id());
+        when(raidHistoryService.save(createRaidRequest)).thenReturn(raidDto);
+        when(mapper.writeValueAsString(raidDto)).thenReturn("{}");
+        doThrow(exception).when(dataciteService).mint(any(RaidCreateRequest.class), anyString(), any(), any());
+
+        final var thrown = assertThrows(HttpClientErrorException.class,
+                () -> raidService.mint(createRaidRequest, servicePointId));
+
+        assertThat(thrown, is(exception));
+        verify(transactionTemplate, times(1)).execute(any());
+        verifyNoInteractions(orcidIntegrationService);
     }
 
     @Test
@@ -941,6 +1131,12 @@ class RaidServiceTest {
 
     private String raidJson() {
         return FileUtil.resourceContent("/fixtures/raid.json");
+    }
+
+    /** Runs each {@link TransactionTemplate#execute} callback straight away, as a real template would. */
+    private void runTransactionsInline() {
+        when(transactionTemplate.execute(any())).thenAnswer(invocation ->
+                invocation.<TransactionCallback<?>>getArgument(0).doInTransaction(null));
     }
 
     private RaidCreateRequest createRaidRequest() throws IOException {

@@ -23,12 +23,14 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.HttpClientErrorException;
 
 import java.math.BigDecimal;
@@ -66,8 +68,16 @@ public class RaidService {
     private final RaidDtoFactory raidDtoFactory;
     private final RaidDtoReadService raidDtoReadService;
     private final DataciteResyncRepository dataciteResyncRepository;
+    private final TransactionTemplate transactionTemplate;
 
-    @Transactional
+    /**
+     * Mints a RAiD. A DOI registered at DataCite can't be deleted, so DataCite is the last step before
+     * the commit: a failure in any earlier step rolls back without leaving a DOI behind.
+     *
+     * <p>Each attempt runs in its own transaction. When the generated handle is already taken, the
+     * attempt rolls back and the mint is retried with a new handle. A handle can be taken here (the
+     * save fails with a duplicate key) or at DataCite (it answers 422).
+     */
     public RaidDto mint(
             final RaidCreateRequest raid,
             final long servicePointId
@@ -79,34 +89,44 @@ public class RaidService {
         // Before DataCite is called, so the DOI lists only the contributors whose stored status allows it.
         contributorService.setStatus(raid.getContributor());
 
-        mintHandle(raid, servicePointRecord, 0);
+        int retries = 0;
+        while (true) {
+            try {
+                return transactionTemplate.execute(status -> mintOnce(raid, servicePointRecord));
+            } catch (final HttpClientErrorException | DuplicateKeyException e) {
+                if (retries < MAX_MINT_RETRIES && isHandleTaken(e)) {
+                    retries++;
+                    log.info("Handle already taken, re-attempting mint with a new handle. Retry {} of {}",
+                            retries, MAX_MINT_RETRIES, e);
+                } else {
+                    throw e;
+                }
+            }
+        }
+    }
 
+    private static boolean isHandleTaken(final RuntimeException e) {
+        return e instanceof DuplicateKeyException
+                || (e instanceof HttpClientErrorException clientError
+                    && clientError.getStatusCode().equals(HttpStatusCode.valueOf(422)));
+    }
+
+    private RaidDto mintOnce(final RaidCreateRequest raid, final ServicePointRecord servicePointRecord) {
+        final var handle = handleFactory.createWithPrefix(servicePointRecord.getPrefix()).toString();
+        raid.setIdentifier(idFactory.create(handle, servicePointRecord));
+
+        // Saved before the user is given admin rights on the handle: if the handle already belongs to a
+        // RAiD, the save fails first, so a user is never given a RAiD that isn't theirs.
         final var raidDto = raidHistoryService.save(raid);
         raidIngestService.create(raidDto);
-
-        keycloakService.addHandleToAdminRaids(new Handle(raidDto.getIdentifier().getId()).toString());
-
-        final var handle = new Handle(raidDto.getIdentifier().getId()).toString();
         updateMaterialisedMetadata(handle, raidDto);
+
+        keycloakService.addHandleToAdminRaids(handle);
+
+        dataciteSvc.mint(raid, handle, servicePointRecord.getRepositoryId(), servicePointRecord.getPassword());
 
         orcidIntegrationService.notifyRaidChanged(raidDto);
         return raidDto;
-    }
-
-    private void mintHandle(final RaidCreateRequest request, final ServicePointRecord servicePointRecord, int mintRetries) {
-        try {
-            final var handle = handleFactory.createWithPrefix(servicePointRecord.getPrefix());
-            request.setIdentifier(idFactory.create(handle.toString(), servicePointRecord));
-            dataciteSvc.mint(request, handle.toString(), servicePointRecord.getRepositoryId(), servicePointRecord.getPassword());
-        } catch (final HttpClientErrorException e) {
-            if (mintRetries < MAX_MINT_RETRIES && e.getStatusCode().equals(HttpStatusCode.valueOf(422))) {
-                mintRetries++;
-                log.info("Re-attempting mint of raid in Datacite. Retry {} of {}", mintRetries, MAX_MINT_RETRIES, e);
-                mintHandle(request, servicePointRecord, mintRetries);
-            } else {
-                throw e;
-            }
-        }
     }
 
     @SneakyThrows
@@ -410,7 +430,7 @@ public class RaidService {
     /**
      * Resolves the service point that owns a raid, for looking up its DataCite repository
      * credentials (repositoryId/password). Shared by every call site that needs to reach
-     * DataCite for an already-known service point id, other than {@code mintHandle}/{@code
+     * DataCite for an already-known service point id, other than {@code mint}/{@code
      * update}, which resolve the service point earlier for other purposes (e.g. the handle
      * prefix) and so already hold the record before DataCite is called.
      */
