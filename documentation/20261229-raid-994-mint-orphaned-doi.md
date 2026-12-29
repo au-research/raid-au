@@ -27,8 +27,11 @@ Rob chose "DataCite last" on 2026-12-29. Two other options were not taken:
 ## Tests
 
 - Unit (`RaidServiceTest`): order of the mint steps. No DataCite call when the save or Keycloak fails. Retry with a new handle after a 422 and after a duplicate key. Give up after 3 attempts. No retry on other 4xx.
+- Unit (`RaidControllerTest`): when every handle is taken, the `DuplicateKeyException` comes back as a generic 500 with no database detail.
 - Integration (`DataciteErrorIntegrationTest`): after a DataCite error during mint, no RAiD with that title is stored.
-- Full unit and integration suites pass locally (intTest: 284 tests, 0 failures, 16 skipped).
+- Integration (`DataciteErrorIntegrationTest`): two tests register their own MockServer expectation that answers the DataCite mint with 422. Answered once, the mint retries with a new handle and stores the RAiD once. Answered every time, the mint gives up after 3 attempts with a 502 and stores nothing.
+- The duplicate-key retry has unit tests only. The integration suite is black-box and can't make the API generate a handle that is already saved.
+- Full unit and integration suites pass locally (intTest: 286 tests, 0 failures, 16 skipped).
 
 ## Remaining
 
