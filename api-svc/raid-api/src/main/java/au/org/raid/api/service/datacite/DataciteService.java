@@ -73,7 +73,7 @@ public class DataciteService {
             restTemplate.exchange(properties.getEndpoint(), HttpMethod.POST, entity, JsonNode.class);
         } catch (HttpClientErrorException e) {
             // Kept as its own catch, before the broader RestClientException below, so this
-            // exception type still reaches RaidService.mintHandle's 422-retry logic unchanged.
+            // exception type still reaches RaidService.mint's 422-retry logic unchanged.
             log.error("Unable to create Datacite record", e);
             throw e;
         } catch (RestClientException e) {

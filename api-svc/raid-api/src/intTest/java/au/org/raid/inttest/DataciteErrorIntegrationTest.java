@@ -1,5 +1,7 @@
 package au.org.raid.inttest;
 
+import au.org.raid.idl.raidv2.model.RaidDto;
+import au.org.raid.idl.raidv2.model.Title;
 import feign.FeignException;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,6 +37,29 @@ public class DataciteErrorIntegrationTest extends AbstractIntegrationTest {
         } catch (IOException e) {
             return false;
         }
+    }
+
+    @Test
+    @DisplayName("A failed DataCite mint leaves no RAiD behind")
+    void dataciteErrorRollsBackMint() {
+        final var title = DATACITE_ERROR_TITLE_SENTINEL + " " + UUID.randomUUID();
+        createRequest.getTitle().get(0).setText(title);
+
+        try {
+            raidApi.mintRaid(createRequest);
+            fail("Expected mint to fail when DataCite returns 429");
+        } catch (FeignException e) {
+            assertThat(e.status()).isEqualTo(502);
+        }
+
+        // DataCite is the last step of a mint, so the RAiD was saved before DataCite failed: the save
+        // must have been rolled back.
+        final var raids = raidApi.findAllRaids(null, null, null).getBody();
+        assertThat(raids).isNotNull();
+        assertThat(raids)
+                .flatExtracting(RaidDto::getTitle)
+                .extracting(Title::getText)
+                .doesNotContain(title);
     }
 
     @Test
