@@ -445,6 +445,33 @@ class RaidServiceTest {
     }
 
     @Test
+    @DisplayName("Gives up minting after the maximum number of retries if every handle is already saved")
+    void givesUpMintWhenEveryHandleAlreadySaved() throws IOException {
+        final long servicePointId = 123;
+        final var prefix = "_prefix";
+        final var handle = new Handle(prefix, "taken");
+        final var createRaidRequest = createRaidRequest();
+        final var servicePointRecord = new ServicePointRecord().setPrefix(prefix);
+        final var raidDto = new RaidDto().identifier(new Id().id(handle.toString()));
+        final var exception = new DuplicateKeyException("raid_pkey");
+
+        runTransactionsInline();
+        when(servicePointRepository.findById(servicePointId)).thenReturn(Optional.of(servicePointRecord));
+        when(handleFactory.createWithPrefix(prefix)).thenReturn(handle);
+        when(idFactory.create(handle.toString(), servicePointRecord)).thenReturn(new Id());
+        when(raidHistoryService.save(createRaidRequest)).thenReturn(raidDto);
+        doThrow(exception).when(raidIngestService).create(raidDto);
+
+        final var thrown = assertThrows(DuplicateKeyException.class,
+                () -> raidService.mint(createRaidRequest, servicePointId));
+
+        assertThat(thrown, is(exception));
+        verify(transactionTemplate, times(3)).execute(any());
+        verify(handleFactory, times(3)).createWithPrefix(prefix);
+        verifyNoInteractions(keycloakService, dataciteService, orcidIntegrationService);
+    }
+
+    @Test
     @DisplayName("Gives up minting after the maximum number of retries if Datacite keeps answering 422")
     void retriesMint() throws IOException {
         final long servicePointId = 123;
