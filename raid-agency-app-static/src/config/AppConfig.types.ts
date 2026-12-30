@@ -4,9 +4,10 @@
  * Loaded from public/app-config.json at build time.
  * Non-secret values only; secrets are always environment variables.
  *
- * The header/footer branding section is also served as /app-config.json
- * so nginx can proxy it from an external source (APP_CONFIG_URL) without
- * a rebuild — useful for Docker / Kubernetes / S3 deployments.
+ * nginx also serves the file as /app-config.json (and can proxy it from
+ * APP_CONFIG_URL), but only the Google Analytics ids are read from it at
+ * runtime. The header and footer branding is read at build time, so changing
+ * it needs a rebuild.
  */
 
 export interface LogoConfig {
@@ -38,8 +39,18 @@ export interface FooterMainConfig {
   text: string[];
 }
 
+export const FOOTER_VARIANTS = ["generic", "ardc"] as const;
+export type FooterVariant = (typeof FOOTER_VARIANTS)[number];
+
 export interface FooterConfig {
+  /** `false` hides the footer. Defaults to true. */
   show: boolean;
+  /**
+   * `generic` (the default) is a simple footer with the configured links and
+   * the support and contact addresses. `ardc` is the ARDC footer component,
+   * which loads a script from ardc.edu.au.
+   */
+  variant: FooterVariant;
   main: FooterMainConfig;
   links: FooterLink[];
   copyright: string;
@@ -76,6 +87,15 @@ export interface AppConfig {
    * only because the type also describes the config before validation.
    */
   appUrl?: string;
+  /**
+   * The helpdesk address, shown in the footer. Required: the data fetch script
+   * stops the build if it is missing or blank in public/app-config.json.
+   * Typed as optional only because the type also describes the config before
+   * validation.
+   */
+  supportEmail?: string;
+  /** A second, general contact address, shown after the helpdesk address. Optional. */
+  contactEmail?: string;
   /** Public URL this site is served from (used for the sitemap) */
   siteUrl?: string;
   /**

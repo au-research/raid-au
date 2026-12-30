@@ -7,6 +7,7 @@ const mockConfig: RuntimeConfig = {
   environment: "dev",
   supportEmail: "contact@raid.org",
   googleAnalytics: {},
+  organisation: {},
   services: {
     invite: "https://invite.test.raid.org.au",
     staticProd: "https://static.prod.raid.org.au",

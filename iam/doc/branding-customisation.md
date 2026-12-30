@@ -2,49 +2,57 @@
 
 ## 1. React App — Custom Branding via `app-config.json`
 
-The React app reads branding at runtime from `app-config.json`. No rebuild is required — update the config file and reload the page.
+The React app reads its branding at runtime. No rebuild is required: update the config file and reload the page.
 
-Add a `branding` key to your `app-config.json` with only the fields you want to override. Anything omitted falls back to the defaults in `src/config/DefaultConfig.ts`.
+The app shows a neutral RAiD look unless the realm's Keycloak login theme is a custom one. On every page load it asks Keycloak for the theme (`GET /realms/{realm}/theme?client_id={clientId}`):
+
+- `raid-custom` or no theme: the neutral look. The branding sections of `app-config.json` are ignored.
+- Any other theme, such as `ardc-branding`: the `theme`, `header` and `footer` sections of `app-config.json`, merged over the neutral look.
+- The lookup fails: the neutral look and a banner asking people to reload.
+
+So the Keycloak theme decides whether branding applies, and `app-config.json` supplies the values. Add the sections at the top level of `app-config.json`, with only the fields you want to set. A field you leave out keeps its neutral value.
 
 ```json
 {
-  "keycloak": { "..." : "..." },
+  "keycloak": { "url": "https://iam.example.org", "realm": "raid", "clientId": "raid-api" },
   "apiBaseUrl": "https://api.example.org",
-  "branding": {
-    "header": {
-      "title": "My Organisation",
-      "logo": { "src": "/my-logo.svg", "alt": "My Logo" }
-    },
-    "footer": {
-      "copyright": "© 2025 My Organisation"
-    },
-    "theme": {
-      "palette": {
-        "primary": { "main": "#2a2f8f" },
-        "secondary": { "main": "#e65100" }
-      }
+  "environment": "prod",
+  "supportEmail": "support@example.org",
+  "theme": {
+    "palette": {
+      "primary": { "main": "#2a2f8f" },
+      "secondary": { "main": "#e65100" }
     }
+  },
+  "header": {
+    "title": "My Organisation RAiD",
+    "logo": { "light": "/my-logo.svg", "dark": "/my-logo-dark.svg", "alt": "My Organisation" },
+    "navLinks": [{ "label": "About", "path": "https://example.org/about" }],
+    "menu": "none"
+  },
+  "footer": {
+    "variant": "generic",
+    "links": [{ "label": "Privacy policy", "path": "https://example.org/privacy" }]
   }
 }
 ```
 
 ### Configurable branding fields
 
-See `src/config/Appconfig.ts` for the full type definitions. The main overridable sections are:
+| Section | Fields |
+|---------|--------|
+| `theme` | `palette` (`primary`, `secondary`, `background`, `error`, `warning`, `info`, `success`, `text`), `typography` (`fontFamily`, `fontSize`), `shape.borderRadius`, `mode` |
+| `header` | `title`, `logo` (`light`, `dark`, `alt`, `height`), `navLinks`, `menu` (`none` or `ardc`) |
+| `footer` | `variant` (`generic` or `ardc`), `links`. The generic footer also shows `supportEmail` and, if set, `contactEmail`. |
 
-| Section | Key fields |
-|---------|-----------|
-| `header` | `title`, `subtitle`, `logo.src`, `logo.alt`, `logo.height`, `navLinks` |
-| `footer` | `copyright`, `links`, `main.logos`, `main.text`, `showSocialLinks`, `socialLinks` |
-| `content.landingPage` | `heroTitle`, `heroSubtitle`, `showHero` |
-| `theme.palette` | `primary`, `secondary`, `background`, `error`, `warning`, `info`, `success`, `text` |
-| `theme.typography` | `fontFamily`, `fontSize` |
-| `theme.shape` | `borderRadius` |
+Links need a `label` and an `https` or `mailto` address. `menu: "ardc"` and `variant: "ardc"` load ARDC web component scripts, so use them only for ARDC branding. For the full field rules, the one-time move from the old `branding` wrapper, and how failures show, see [DEPLOYMENT.md](../../doc/UI/raid-agency-app/DEPLOYMENT.md#branding). Ready-made examples are in `raid-agency-app/app-config-examples/`.
+
+Branding belongs only in the external `app-config.json` for each environment, never in `public/`.
 
 ### Deployment
 
-- **AWS S3**: upload the updated `app-config.json` to the S3 bucket and invalidate the CloudFront cache — see [DEPLOYMENT.md](../../raid-agency-app/DEPLOYMENT.md)
-- **Docker / Kubernetes**: replace the mounted config file or update the file at the external URL — see [DEPLOYMENT.md](../../raid-agency-app/DEPLOYMENT.md)
+- **AWS S3**: upload the updated `app-config.json` to the S3 bucket and invalidate the CloudFront cache — see [DEPLOYMENT.md](../../doc/UI/raid-agency-app/DEPLOYMENT.md)
+- **Docker / Kubernetes**: replace the mounted config file or update the file at the external URL — see [DEPLOYMENT.md](../../doc/UI/raid-agency-app/DEPLOYMENT.md)
 
 ---
 
@@ -77,7 +85,7 @@ Edit `themes/my-new-theme/theme.properties` and set `parent=keycloak` instead of
 - **CSS, `.ftl` templates, and other `resources/` files (images, JS) resolve as a whole file**: if your theme has its own copy, the parent's version isn't used at all — even for the parts you didn't change. There's no partial/fragment override.
 - **Message bundles (`messages_en.properties`) merge per key** across the parent chain: your theme only needs to define the keys that genuinely differ from the parent's default; everything else falls through automatically.
 
-This is why `ardc-branding`'s `messages_en.properties` is nearly empty (everything currently matches `raid-custom`'s defaults) while its `login.ftl` is a near-complete copy of `raid-custom`'s (plus its own footer markup) — CSS/FTL changes to `raid-custom` must be manually re-applied to any child theme that has its own copy of that same file.
+This is why `ardc-branding`'s `messages_en.properties` holds only ARDC's own values (its header and footer links, policy links and addresses, over `raid-custom`'s neutral defaults) while its `login.ftl` is a near-complete copy of `raid-custom`'s (plus its own footer markup) — CSS/FTL changes to `raid-custom` must be manually re-applied to any child theme that has its own copy of that same file.
 
 ### Customise the theme
 

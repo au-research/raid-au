@@ -31,14 +31,23 @@ export class TokenManager {
       ? `${bodyParams}&client_secret=${encodeURIComponent(this.clientSecret)}`
       : bodyParams;
 
-    const response = await this.makeRequestWithRetry(tokenUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-        'Content-Length': Buffer.byteLength(body),
-      },
-      body,
-    });
+    let response;
+    try {
+      response = await this.makeRequestWithRetry(tokenUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'Content-Length': Buffer.byteLength(body),
+        },
+        body,
+      });
+    } catch (error) {
+      // Name the server and the client, so a 401 can be traced to a setting.
+      // The secret is never included.
+      throw new Error(
+        `Token request to ${tokenUrl} as client '${this.clientId}' failed: ${error.message}`
+      );
+    }
 
     const tokenData = JSON.parse(response.data);
     if (!tokenData.access_token) {

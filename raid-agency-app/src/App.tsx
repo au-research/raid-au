@@ -18,12 +18,12 @@ import { KeycloakProvider, useKeycloak } from "./contexts/keycloak-context";
 import { useGoogleAnalytics } from "./shared/hooks/google-analytics/useGoogleAnalytics";
 import { NotificationProvider } from "./components/alert-notifications/notification-context/NotificationsProvider";
 import { CodesProvider } from "./components/tree-view/context/CodesProvider";
-import { useAppConfig } from "./config/Appconfigcontext";
+import { useBranding } from "./config";
 
 function AppContent() {
   useGoogleAnalytics();
   const prefersDarkMode = useMediaQuery("(prefers-color-scheme: dark)");
-  const { theme: appTheme } = useAppConfig();
+  const { theme: appTheme } = useBranding();
   const theme = useMemo(
     () =>
       createTheme({
@@ -34,7 +34,7 @@ function AppContent() {
           mode: prefersDarkMode ? "dark" : "light",
         },
       }),
-    [prefersDarkMode]
+    [prefersDarkMode, appTheme]
   );
 
   const queryClient = new QueryClient({
@@ -51,8 +51,11 @@ function AppContent() {
       disableGutters
       maxWidth={false}
       sx={{backgroundColor: theme.palette.mode === "dark" ? appTheme.palette.background?.dark : appTheme.palette.background?.default,
-      height: '100%',
-      minHeight: '100vh'
+      // A column that fills the window, so a page can push its footer to the
+      // bottom whatever the height of the header and banners above it.
+      display: 'flex',
+      flexDirection: 'column',
+      minHeight: '100dvh'
     }}>
       <NotificationProvider>
         <StrictMode>

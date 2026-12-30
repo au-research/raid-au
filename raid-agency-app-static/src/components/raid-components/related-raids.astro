@@ -3,13 +3,15 @@ import type { RelatedRaid } from "@/generated/raid";
 import InfoField from "@/components/info-field.astro";
 import mapping from "@/mapping/data/general-mapping.json";
 import { hyperlinkFlexibleHandles } from "@/utils/hyperlink-utils";
+import { getSiteConfig } from "@/config";
+import { buildLandingBaseUrl } from "@/utils/raid-url";
 
 interface Props {
   relatedRaids: RelatedRaid[];
 }
 
 const { relatedRaids } = Astro.props as Props;
-const baseUrl = import.meta.env.PUBLIC_BASE_URL || 'https://static.prod.raid.org.au/raids/';
+const baseUrl = buildLandingBaseUrl(getSiteConfig().siteUrl);
 ---
 
 <section class="py-5">

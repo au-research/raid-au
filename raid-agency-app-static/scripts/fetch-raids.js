@@ -115,6 +115,8 @@ function validateConfig() {
     iamClientSecret: config.iamClientSecret,
     raidEnv: config.raidEnv,
     appUrl: config.appUrl,
+    siteUrl: config.siteUrl,
+    supportEmail: config.supportEmail,
   };
   const missing = Object.entries(required).filter(([, v]) => !v).map(([k]) => k);
   if (missing.length > 0) {
@@ -123,6 +125,12 @@ function validateConfig() {
     console.error('Set them in public/app-config.json or as environment variables.');
     if (missing.includes('appUrl')) {
       console.error('appUrl (base URL of your RAiD web app, used for the Show, Edit and new RAiD links) can only be set in public/app-config.json.');
+    }
+    if (missing.includes('siteUrl')) {
+      console.error('siteUrl (the public address this site is served from, for example https://static.your-env.raid.org.au, used for the sitemap and the related RAiD links) can only be set in public/app-config.json.');
+    }
+    if (missing.includes('supportEmail')) {
+      console.error('supportEmail (the helpdesk address shown in the footer) can only be set in public/app-config.json.');
     }
     console.error('Secrets (iamClientSecret) must always be environment variables.');
     process.exit(1);
@@ -191,61 +199,6 @@ function makeRequest(url, options = {}) {
     
     req.end();
   });
-}
-
-// Get bearer token from IAM for a given client
-async function getTokenForClient(clientId, clientSecret) {
-  const tokenUrl = `${config.iamEndpoint}/realms/raid/protocol/openid-connect/token`;
-  const bodyParams = `grant_type=client_credentials&client_id=${encodeURIComponent(clientId)}`;
-  const body = clientSecret ? `${bodyParams}&client_secret=${encodeURIComponent(clientSecret)}` : bodyParams;
-
-  const response = await makeRequestWithRetry(tokenUrl, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded',
-      'Content-Length': Buffer.byteLength(body)
-    },
-    body
-  });
-
-  const tokenData = JSON.parse(response.data);
-  if (!tokenData.access_token) {
-    throw new Error('No access token in response');
-  }
-  return tokenData.access_token;
-}
-
-// Get bearer token from IAM
-async function getBearerToken() {
-  console.log('Getting bearer token...');
-  console.log(`  iamEndpoint : ${config.iamEndpoint}`);
-  console.log(`  iamClientId : ${config.iamClientId}`);
-
-  const tokenUrl = `${config.iamEndpoint}/realms/raid/protocol/openid-connect/token`;
-  const body = `grant_type=client_credentials&client_id=${encodeURIComponent(config.iamClientId)}&client_secret=${encodeURIComponent(config.iamClientSecret)}`;
-  
-  try {
-    const response = await makeRequestWithRetry(tokenUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-        'Content-Length': Buffer.byteLength(body)
-      },
-      body
-    });
-    
-    const tokenData = JSON.parse(response.data);
-    
-    if (!tokenData.access_token) {
-      throw new Error('No access token in response');
-    }
-    
-    console.log('Token acquired successfully.');
-    return tokenData.access_token;
-  } catch (error) {
-    console.error('Failed to get bearer token:', error.message);
-    process.exit(1);
-  }
 }
 
 // Fetch RAID data from API
@@ -408,6 +361,9 @@ async function saveCache() {
 // Main execution
 async function main() {
   try {
+    // Show which values the build uses and where each came from, before anything can fail
+    config.configSummary.forEach((line) => console.log(line));
+
     // Validate configuration
     validateConfig();
     
@@ -518,7 +474,6 @@ main();
 
 // Export functions for use as a module
 export {
-  getBearerToken,
   fetchRaidData,
   addCitationsToRaidData,
   fetchCitation,

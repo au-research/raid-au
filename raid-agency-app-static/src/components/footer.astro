@@ -3,27 +3,47 @@
 // Renders the real, centrally-managed ARDC footer (per ARDC Web
 // Components Developer Documentation) - the same <ardc-footer>
 // integration used in raid-agency-app.
-// Only shown when footer.show=true in app-config.json
+// footer.variant "ardc" renders that component. The default, "generic", is a
+// simple footer with the configured links and the support and contact
+// addresses (RAID-1071). footer.show=false hides the footer.
 import { getSiteConfig } from "@/config";
+import { QUICK_LINKS } from "@/constants/ardc-footer-links";
+import { buildFooterItems } from "@/utils/footer-items";
 
-// Fixed, external destinations per ARDC's RAiD domain/service guide -
-// same list and URLs as raid-agency-app's src/constants/external-links.ts
-// and the Keycloak login theme's template.ftl (kept in sync manually,
-// since these are three separate deploy targets with no shared build).
-const QUICK_LINKS = [
-  { label: "About RAiD", path: "https://ardc.edu.au/services/ardc-identifier-services/raid-research-activity-identifier-service/" },
-  { label: "Visit raid.org", path: "https://raid.org" },
-  { label: "RAiD User Guides", path: "https://documentation.ardc.edu.au/raid" },
-  { label: "RAiD Schema Documentation", path: "https://metadata.raid.org/" },
-  { label: "Request Support", path: "mailto:contact@raid.org" },
-  { label: "Contact the ARDC", path: "mailto:services@ardc.edu.au" },
-];
+// The quick links are in src/constants/ardc-footer-links.ts so a test can check them.
 
-const { show, links } = getSiteConfig().footer;
-const legalLinks = links.filter((link) => !link.path.startsWith("mailto:"));
+const config = getSiteConfig();
+const { show, variant, links } = config.footer;
+// For the generic footer these are the links plus the support and contact
+// addresses. For the ARDC footer they are the web links only, because that
+// footer has its own help links.
+const items = buildFooterItems({
+  variant,
+  links,
+  supportEmail: config.supportEmail,
+  contactEmail: config.contactEmail,
+});
 ---
 
-{show && (
+{show && variant === "generic" && items.length > 0 && (
+  <footer class="w-full bg-white py-4 px-4 text-center text-sm text-gray-700 dark:bg-black dark:text-gray-300">
+    <ul class="flex flex-wrap items-center justify-center">
+      {items.map((item) => (
+        <li class="px-3 leading-5 [&:not(:first-child)]:border-l [&:not(:first-child)]:border-gray-300 dark:[&:not(:first-child)]:border-gray-600" data-footer-item={item.kind}>
+          {item.prefix && <span>{item.prefix}: </span>}
+          <a
+            href={item.href}
+            class="underline underline-offset-2 hover:text-black dark:hover:text-white"
+            target={item.external ? "_blank" : undefined}
+            rel={item.external ? "noopener noreferrer" : undefined}
+          >{item.label}</a>
+        </li>
+      ))}
+    </ul>
+  </footer>
+)}
+
+{show && variant === "ardc" && (
   <>
     <ardc-footer
       class="ardc-footer ardc-custom-component"
@@ -37,8 +57,8 @@ const legalLinks = links.filter((link) => !link.path.startsWith("mailto:"));
         ))}
       </ul>
       <ul id="legal-links">
-        {legalLinks.map((link) => (
-          <li><a href={link.path}>{link.label}</a></li>
+        {items.map((link) => (
+          <li><a href={link.href}>{link.label}</a></li>
         ))}
       </ul>
       <a id="ardc-footer-acn" href="https://www.acnc.gov.au/charity/charities/eca273f3-f5be-e911-a98a-000d3ad02a61/profile">ACN 633 798 857</a>

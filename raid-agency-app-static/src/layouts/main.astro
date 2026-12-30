@@ -11,7 +11,6 @@ import Banner from "@/components/raid-components/banner.astro";
 import { getSiteConfig } from "@/config";
 
 const config = getSiteConfig();
-const { topBar } = config.header;
 
 interface Props {
   title: string;
@@ -45,7 +44,7 @@ const shouldRender = !isProduction;
     </style>
     <GoogleAnalytics />
   </head>
-  <body class=`${topBar.show && "min-h-dvh" } flex flex-col bg-[#c6d9f0] dark:bg-[#1b3e60]`>
+  <body class="min-h-dvh flex flex-col bg-[#c6d9f0] dark:bg-[#1b3e60]">
     <!-- Top Bar (only renders when header.topBar.show=true in app-config.json) -->
     <TopBar />
 
@@ -66,7 +65,8 @@ const shouldRender = !isProduction;
       </main>
     </div>
 
-    <!-- Footer (only renders when footer.show=true in app-config.json) -->
+    <!-- Footer (hidden when footer.show=false in app-config.json). The body fills the
+         window height, so the footer sits at the bottom of a short page. -->
     <Footer />
   </body>
 </html>

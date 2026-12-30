@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildRaidUrl } from "./raid-url";
+import { buildLandingBaseUrl, buildRaidUrl } from "./raid-url";
 
 const id = "10.83338/831b5565";
 
@@ -42,5 +42,19 @@ describe("buildRaidUrl", () => {
 
   it("falls back to https://raid.org/ when the base URL is blank", () => {
     expect(buildRaidUrl("   ", id)).toBe("https://raid.org/10.83338/831b5565");
+  });
+});
+
+describe("buildLandingBaseUrl", () => {
+  it("builds the raids address from siteUrl", () => {
+    expect(buildLandingBaseUrl("https://static.example.org")).toBe(
+      "https://static.example.org/raids/"
+    );
+  });
+
+  it("tolerates trailing slashes and whitespace", () => {
+    expect(buildLandingBaseUrl("  https://static.example.org//  ")).toBe(
+      "https://static.example.org/raids/"
+    );
   });
 });

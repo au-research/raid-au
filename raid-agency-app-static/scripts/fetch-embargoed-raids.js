@@ -71,6 +71,8 @@ async function makeRequestWithRetry(url, options = {}, retries = config.maxRetri
 }
 
 async function main() {
+  config.configSummary.forEach((line) => console.log(line));
+
   const requiredFields = { iamEndpoint: config.iamEndpoint, apiEndpoint: config.apiEndpoint, raidDumperClientId: config.raidDumperClientId };
   const missing = Object.entries(requiredFields).filter(([, v]) => !v).map(([k]) => k);
   if (missing.length > 0) {

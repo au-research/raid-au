@@ -4,10 +4,11 @@
  * Reads public/app-config.json and deep-merges it with defaultConfig.
  * If the file is absent the site renders with default (no branding).
  *
- * The same file is served at /app-config.json by nginx, so agencies can
- * swap it on S3 / via a volume mount without rebuilding the Docker image
- * (branding + analytics update immediately; static HTML that bakes in
- * raidEnv or siteUrl still requires a rebuild).
+ * The same file is served at /app-config.json by nginx, but only the Google
+ * Analytics ids are read from it again in the browser. Everything else,
+ * including the header and footer branding, is read here at build time and
+ * baked into the static HTML, so changing the served file does not change it
+ * and a rebuild is needed.
  *
  * Usage in .astro components:
  *   import { getSiteConfig } from "@/config";
@@ -19,6 +20,12 @@ import { resolve } from "node:path";
 import type { AppConfig } from "./AppConfig.types";
 import defaultConfig from "./defaultConfig";
 import { findLegacyKeys } from "./legacyKeys";
+import {
+  hasUnknownFooterVariant,
+  readContactEmail,
+  readFooterVariant,
+  readSupportEmail,
+} from "./footerSettings";
 import { DEFAULT_RAID_URL } from "@/utils/raid-url";
 
 function deepMerge<T extends Record<string, any>>(
@@ -61,7 +68,17 @@ function loadConfig(): AppConfig {
         `[appConfig] "${oldKey}" is no longer used and is ignored. Use "${newKey}" instead (defaults to ${DEFAULT_RAID_URL}).`
       );
     }
-    return deepMerge(defaultConfig, customConfig);
+    const settings = customConfig as Record<string, unknown>;
+    if (hasUnknownFooterVariant(settings)) {
+      console.warn(
+        '[appConfig] footer.variant must be "generic" or "ardc". Using "generic".'
+      );
+    }
+    const merged = deepMerge(defaultConfig, customConfig);
+    merged.supportEmail = readSupportEmail(settings);
+    merged.contactEmail = readContactEmail(settings);
+    merged.footer = { ...merged.footer, variant: readFooterVariant(settings) };
+    return merged;
   } catch (error) {
     console.warn(
       "[appConfig] Could not load public/app-config.json, falling back to defaults.",
