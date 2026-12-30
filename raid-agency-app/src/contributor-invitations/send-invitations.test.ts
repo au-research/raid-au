@@ -15,10 +15,10 @@ import {
 const A = "https://orcid.org/0000-0002-1825-0097";
 const B = "https://sandbox.orcid.org/0000-0001-5109-3700";
 
-const ok = (emailSent = true) => ({
+const ok = (emailQueued = true) => ({
   ok: true as const,
   status: "AWAITING_AUTHENTICATION",
-  emailSent,
+  emailQueued,
 });
 
 describe("sendInvitations", () => {
@@ -55,7 +55,7 @@ describe("sendInvitations", () => {
 
   it("keeps going when one invitation fails", async () => {
     registerInvitation
-      .mockResolvedValueOnce({ ok: false, reason: "email-delivery-failed" })
+      .mockResolvedValueOnce({ ok: false, reason: "forbidden" })
       .mockResolvedValueOnce(ok());
 
     const outcomes = await sendInvitations("10.82841/abc", [
@@ -79,7 +79,7 @@ describe("invitationNotice", () => {
     ]);
 
     expect(notice).toEqual({
-      text: "Invitation sent to 2 contributors.",
+      text: "Invitation queued for 2 contributors. The status next to each iD shows whether the email was sent.",
       hasFailures: false,
     });
   });
@@ -88,20 +88,20 @@ describe("invitationNotice", () => {
     const notice = invitationNotice([{ contributorId: A, result: ok(false) }]);
 
     expect(notice?.text).toBe(
-      "No email was sent to 1 contributor who is already invited or authenticated."
+      "No new email was sent to 1 contributor who already has a pending invitation or has authenticated."
     );
     expect(notice?.hasFailures).toBe(false);
   });
 
   it("names each failure by iD and reason, and never an email", () => {
     const notice = invitationNotice([
-      { contributorId: A, result: { ok: false, reason: "email-delivery-failed" } },
+      { contributorId: A, result: { ok: false, reason: "not-a-contributor" } },
       { contributorId: B, result: { ok: false, reason: "forbidden" } },
     ]);
 
     expect(notice?.hasFailures).toBe(true);
     expect(notice?.text).toBe(
-      "2 invitations could not be sent (0000-0002-1825-0097: the email could not be delivered; 0000-0001-5109-3700: you cannot edit this RAiD)."
+      "2 invitations could not be sent (0000-0002-1825-0097: this iD is not a contributor on the saved RAiD; 0000-0001-5109-3700: you cannot edit this RAiD)."
     );
     expect(notice?.text).not.toContain("@");
   });
@@ -112,7 +112,7 @@ describe("invitationNotice", () => {
       { contributorId: B, result: { ok: false, reason: "unavailable" } },
     ]);
 
-    expect(notice?.text).toContain("Invitation sent to 1 contributor.");
+    expect(notice?.text).toContain("Invitation queued for 1 contributor.");
     expect(notice?.text).toContain("1 invitation could not be sent");
   });
 });
@@ -165,14 +165,14 @@ describe("announceSave", () => {
     });
 
     expect(openSnackbar).toHaveBeenCalledWith(
-      "Raid updated successfully. Invitation sent to 1 contributor.",
+      "Raid updated successfully. Invitation queued for 1 contributor. The status next to each iD shows whether the email was sent.",
       6000,
       "success"
     );
   });
 
   it("shows an error, still saying the RAiD was saved, when an invitation fails", async () => {
-    registerInvitation.mockResolvedValue({ ok: false, reason: "email-delivery-failed" });
+    registerInvitation.mockResolvedValue({ ok: false, reason: "forbidden" });
 
     await announceSave({
       savedMessage: "Raid created successfully",
