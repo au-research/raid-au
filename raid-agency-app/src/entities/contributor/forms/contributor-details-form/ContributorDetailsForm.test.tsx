@@ -41,9 +41,9 @@ const Harness = ({ data }: { data: ReturnType<typeof contributor>[] }) => {
 describe("ContributorDetailsForm status label", () => {
   it.each([
     ["AUTHENTICATED", "authenticated"],
-    ["UNAUTHENTICATED", "unauthenticated"],
+    ["UNAUTHENTICATED", "not authenticated"],
     ["AWAITING_AUTHENTICATION", "awaiting authentication"],
-    ["AUTHENTICATION_FAILED", "authentication failed"],
+    ["AUTHENTICATION_FAILED", "invitation not sent"],
     ["AUTHENTICATION_REVOKED", "authentication revoked"],
   ])("shows '%s' as '%s' next to a saved ORCID iD", (status, label) => {
     render(<Harness data={[contributor({ status })]} />);
