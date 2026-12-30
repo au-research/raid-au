@@ -22,9 +22,9 @@ describe("OrcidButton", () => {
   });
 
   it.each([
-    ["UNAUTHENTICATED", "unauthenticated"],
+    ["UNAUTHENTICATED", "not authenticated"],
     ["AWAITING_AUTHENTICATION", "awaiting authentication"],
-    ["AUTHENTICATION_FAILED", "authentication failed"],
+    ["AUTHENTICATION_FAILED", "invitation not sent"],
     ["AUTHENTICATION_REVOKED", "authentication revoked"],
   ])("shows the iD and a label for %s", (status, label) => {
     renderButton(status);

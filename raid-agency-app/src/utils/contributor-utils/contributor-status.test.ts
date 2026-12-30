@@ -8,9 +8,9 @@ import {
 describe("contributorStatusLabel", () => {
   it.each([
     ["AUTHENTICATED", "authenticated"],
-    ["UNAUTHENTICATED", "unauthenticated"],
+    ["UNAUTHENTICATED", "not authenticated"],
     ["AWAITING_AUTHENTICATION", "awaiting authentication"],
-    ["AUTHENTICATION_FAILED", "authentication failed"],
+    ["AUTHENTICATION_FAILED", "invitation not sent"],
     ["AUTHENTICATION_REVOKED", "authentication revoked"],
   ])("labels %s as %s", (status, label) => {
     expect(contributorStatusLabel(status)).toBe(label);
