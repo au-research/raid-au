@@ -14,11 +14,10 @@ export type InvitationFailure =
   | "raid-not-found"
   | "not-a-contributor"
   | "invalid-request"
-  | "email-delivery-failed"
   | "unavailable";
 
 export type InvitationResult =
-  | { ok: true; status: string; emailSent: boolean }
+  | { ok: true; status: string; emailQueued: boolean }
   | { ok: false; reason: InvitationFailure };
 
 export interface InvitationRequest {
@@ -52,8 +51,6 @@ function failureForStatus(status: number): InvitationFailure {
       return "raid-not-found";
     case 422:
       return "not-a-contributor";
-    case 502:
-      return "email-delivery-failed";
     default:
       return "unavailable";
   }
@@ -90,12 +87,12 @@ export async function registerInvitation(
 
     const body = (await response.json()) as {
       status?: string;
-      emailSent?: boolean;
+      emailQueued?: boolean;
     };
     return {
       ok: true,
       status: body.status ?? "",
-      emailSent: body.emailSent === true,
+      emailQueued: body.emailQueued === true,
     };
   } catch {
     // Network failure, token refresh failure or an unreadable body. The error

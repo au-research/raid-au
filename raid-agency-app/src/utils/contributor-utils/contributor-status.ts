@@ -12,9 +12,9 @@ export const CONTRIBUTOR_STATUS = {
 
 const STATUS_LABELS: Record<string, string> = {
   [CONTRIBUTOR_STATUS.AUTHENTICATED]: "authenticated",
-  [CONTRIBUTOR_STATUS.UNAUTHENTICATED]: "unauthenticated",
+  [CONTRIBUTOR_STATUS.UNAUTHENTICATED]: "not authenticated",
   [CONTRIBUTOR_STATUS.AWAITING_AUTHENTICATION]: "awaiting authentication",
-  [CONTRIBUTOR_STATUS.AUTHENTICATION_FAILED]: "authentication failed",
+  [CONTRIBUTOR_STATUS.AUTHENTICATION_FAILED]: "invitation not sent",
   [CONTRIBUTOR_STATUS.AUTHENTICATION_REVOKED]: "authentication revoked",
 };
 

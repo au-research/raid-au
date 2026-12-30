@@ -43,7 +43,7 @@ describe("registerInvitation", () => {
 
   it("posts the handle, the iD and the trimmed email to the updater", async () => {
     fetchWithAuth.mockResolvedValue(
-      respond(200, { status: "AWAITING_AUTHENTICATION", emailSent: true })
+      respond(200, { status: "AWAITING_AUTHENTICATION", emailQueued: true })
     );
 
     const result = await registerInvitation(request);
@@ -51,7 +51,7 @@ describe("registerInvitation", () => {
     expect(result).toEqual({
       ok: true,
       status: "AWAITING_AUTHENTICATION",
-      emailSent: true,
+      emailQueued: true,
     });
     const [url, options] = fetchWithAuth.mock.calls[0];
     expect(url).toBe("https://orcid-updater.test.example.org/invitations");
@@ -65,13 +65,13 @@ describe("registerInvitation", () => {
 
   it("reports a pending invitation that sent no new email", async () => {
     fetchWithAuth.mockResolvedValue(
-      respond(200, { status: "AWAITING_AUTHENTICATION", emailSent: false })
+      respond(200, { status: "AWAITING_AUTHENTICATION", emailQueued: false })
     );
 
     expect(await registerInvitation(request)).toEqual({
       ok: true,
       status: "AWAITING_AUTHENTICATION",
-      emailSent: false,
+      emailQueued: false,
     });
   });
 
@@ -81,7 +81,7 @@ describe("registerInvitation", () => {
     [403, "forbidden"],
     [404, "raid-not-found"],
     [422, "not-a-contributor"],
-    [502, "email-delivery-failed"],
+    [502, "unavailable"],
     [500, "unavailable"],
     [503, "unavailable"],
   ])("maps HTTP %i to %s", async (status, reason) => {
@@ -127,7 +127,7 @@ describe("registerInvitation", () => {
     fetchWithAuth.mockRejectedValue(new Error("boom researcher@example.edu"));
 
     await registerInvitation(request);
-    fetchWithAuth.mockResolvedValue(respond(502, { code: "EMAIL_DELIVERY_FAILED" }));
+    fetchWithAuth.mockResolvedValue(respond(403, { code: "FORBIDDEN" }));
     await registerInvitation(request);
 
     for (const spy of consoleSpies) {

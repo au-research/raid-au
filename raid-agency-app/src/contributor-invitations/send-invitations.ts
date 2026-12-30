@@ -42,7 +42,6 @@ const FAILURE_TEXT: Record<InvitationFailure, string> = {
   "raid-not-found": "the RAiD was not found",
   "not-a-contributor": "this iD is not a contributor on the saved RAiD",
   "invalid-request": "the email address was not accepted",
-  "email-delivery-failed": "the email could not be delivered",
 };
 
 const plural = (count: number, singular: string, pluralForm: string) =>
@@ -50,31 +49,33 @@ const plural = (count: number, singular: string, pluralForm: string) =>
 
 /**
  * One sentence group telling the minter what happened to their invitations.
- * Never contains an email address. The wording for a failed invitation is
- * provisional until RAID-977 Decision 7 is confirmed.
+ * Never contains an email address. The updater queues the email and sends it
+ * later, so a failed send is not known at save time: it shows afterwards as
+ * the contributor's status (RAID-1092). Only errors from the call itself are
+ * reported here.
  */
 export function invitationNotice(
   outcomes: InvitationOutcome[]
 ): { text: string; hasFailures: boolean } | undefined {
   if (outcomes.length === 0) return undefined;
 
-  const sent = outcomes.filter((o) => o.result.ok && o.result.emailSent).length;
+  const queued = outcomes.filter((o) => o.result.ok && o.result.emailQueued).length;
   const noEmail = outcomes.filter(
-    (o) => o.result.ok && !o.result.emailSent
+    (o) => o.result.ok && !o.result.emailQueued
   ).length;
   const failed = outcomes.flatMap((o) =>
     o.result.ok ? [] : [{ id: o.contributorId, reason: o.result.reason }]
   );
 
   const parts: string[] = [];
-  if (sent > 0) {
+  if (queued > 0) {
     parts.push(
-      `Invitation sent to ${sent} ${plural(sent, "contributor", "contributors")}.`
+      `Invitation queued for ${queued} ${plural(queued, "contributor", "contributors")}. The status next to each iD shows whether the email was sent.`
     );
   }
   if (noEmail > 0) {
     parts.push(
-      `No email was sent to ${noEmail} ${plural(noEmail, "contributor", "contributors")} who ${plural(noEmail, "is", "are")} already invited or authenticated.`
+      `No new email was sent to ${noEmail} ${plural(noEmail, "contributor", "contributors")} who already ${plural(noEmail, "has", "have")} a pending invitation or ${plural(noEmail, "has", "have")} authenticated.`
     );
   }
   if (failed.length > 0) {
