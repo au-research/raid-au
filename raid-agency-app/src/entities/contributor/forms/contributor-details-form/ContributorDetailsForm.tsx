@@ -4,8 +4,16 @@ import ORCIDLookup from "@/containers/orcid-lookup/ORCID";
 import { Contributor } from "@/generated/raid";
 import { useResolvedContributorName } from "@/hooks/useResolvedContributorName";
 import { ISNI_SCHEMA_URI } from "@/utils/contributor-utils/contributor-identifier";
+import { contributorStatusLabel } from "@/utils/contributor-utils/contributor-status";
 import { Edit as EditIcon, IndeterminateCheckBox } from "@mui/icons-material";
-import { Grid, IconButton, Stack, Tooltip, Typography } from "@mui/material";
+import {
+  Chip,
+  Grid,
+  IconButton,
+  Stack,
+  Tooltip,
+  Typography,
+} from "@mui/material";
 import React from "react";
 import { useState } from "react";
 import { useFormContext } from "react-hook-form";
@@ -23,6 +31,12 @@ function FieldGrid({ index, data }: { index: number; data: Contributor[] }) {
   const [isEditingIdentifier, setIsEditingIdentifier] = useState(false);
   const showEditableWidget = !isExisting || isEditingIdentifier;
   const identifierId: string | undefined = getValues(`contributor.${index}.id`);
+  // ISNI has no authentication flow, so only an ORCID iD carries a status label.
+  const statusLabel = isIsni
+    ? undefined
+    : contributorStatusLabel(
+        (data?.[index] as { status?: string } | undefined)?.status
+      );
 
   // Only resolve while the read-only display is actually showing, not while
   // the editable widget is.
@@ -48,6 +62,14 @@ function FieldGrid({ index, data }: { index: number; data: Contributor[] }) {
               width={11}
               testid="contributor-identifier-display"
             />
+            {statusLabel && (
+              <Chip
+                size="small"
+                variant="outlined"
+                label={statusLabel}
+                data-testid="contributor-status-label"
+              />
+            )}
             <Tooltip title="Edit identifier">
               <IconButton
                 aria-label="edit identifier"
