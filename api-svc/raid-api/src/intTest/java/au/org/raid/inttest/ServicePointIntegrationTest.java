@@ -1,8 +1,12 @@
 package au.org.raid.inttest;
 
 import au.org.raid.idl.raidv2.api.ServicePointApi;
+import au.org.raid.idl.raidv2.model.ServicePoint;
+import au.org.raid.idl.raidv2.model.ServicePointCreateRequest;
 import au.org.raid.idl.raidv2.model.ServicePointUpdateRequest;
+import au.org.raid.idl.raidv2.model.ValidationFailure;
 import au.org.raid.inttest.dto.UserContext;
+import au.org.raid.inttest.service.RaidApiValidationException;
 import feign.FeignException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,6 +26,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
 
 public class ServicePointIntegrationTest extends AbstractIntegrationTest {
+    // Mirrors InMemoryStubTestData.NONEXISTENT_TEST_ROR; the mockserver answers 404 for it
+    private static final String NONEXISTENT_TEST_ROR = "https://ror.org/000000000";
 
     @Value("${raid.test.api.url}")
     private String apiUrl;
@@ -235,6 +241,92 @@ public class ServicePointIntegrationTest extends AbstractIntegrationTest {
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().getId()).isEqualTo(raidAuRegistry2ServicePointId());
         assertThat(response.getBody().getAdminEmail()).isNotNull();
+    }
+
+    // ---- Service point owner must be a ROR ----
+
+    @ParameterizedTest(name = "Create with identifierOwner \"{0}\" returns 400 and creates nothing")
+    @ValueSource(strings = {"not-a-ror", "https://example.org/038sjwq14", "https://ror.org/", ""})
+    void createWithInvalidOwnerIsRejected(final String identifierOwner) {
+        final var name = "RAID-984 invalid owner " + System.nanoTime();
+        final var request = new ServicePointCreateRequest()
+                .name(name)
+                .identifierOwner(identifierOwner)
+                .adminEmail("admin@test.com")
+                .techEmail("tech@test.com")
+                .groupId("ba0b01a6-726f-464f-b501-454a10096826")
+                .enabled(false)
+                .appWritesEnabled(false);
+
+        try {
+            operatorServicePointApi.createServicePoint(request);
+            fail("Expected 400 for identifierOwner \"%s\"".formatted(identifierOwner));
+        } catch (RaidApiValidationException e) {
+            assertThat(e.getStatus()).isEqualTo(400);
+            assertThat(e.getFailures()).extracting(ValidationFailure::getFieldId).containsExactly("identifierOwner");
+        }
+
+        final var servicePoints = operatorServicePointApi.findAllServicePoints().getBody();
+        assertThat(servicePoints).isNotNull();
+        assertThat(servicePoints).extracting(ServicePoint::getName).doesNotContain(name);
+    }
+
+    @Test
+    @DisplayName("Create with a well-formed ROR that does not exist returns 400 notFound and creates nothing")
+    void createWithNonexistentRorIsRejected() {
+        final var name = "RAID-984 nonexistent owner " + System.nanoTime();
+        final var request = new ServicePointCreateRequest()
+                .name(name)
+                .identifierOwner(NONEXISTENT_TEST_ROR)
+                .adminEmail("admin@test.com")
+                .techEmail("tech@test.com")
+                .groupId("ba0b01a6-726f-464f-b501-454a10096826")
+                .enabled(false)
+                .appWritesEnabled(false);
+
+        try {
+            operatorServicePointApi.createServicePoint(request);
+            fail("Expected 400 for a ROR that does not exist");
+        } catch (RaidApiValidationException e) {
+            assertThat(e.getStatus()).isEqualTo(400);
+            assertThat(e.getFailures()).singleElement().satisfies(failure -> {
+                assertThat(failure.getFieldId()).isEqualTo("identifierOwner");
+                assertThat(failure.getErrorType()).isEqualTo("notFound");
+            });
+        }
+
+        final var servicePoints = operatorServicePointApi.findAllServicePoints().getBody();
+        assertThat(servicePoints).isNotNull();
+        assertThat(servicePoints).extracting(ServicePoint::getName).doesNotContain(name);
+    }
+
+    @ParameterizedTest(name = "Update with identifierOwner \"{0}\" returns 400 and leaves the stored owner unchanged")
+    @ValueSource(strings = {"not-a-ror", NONEXISTENT_TEST_ROR})
+    void updateWithInvalidOwnerIsRejected(final String identifierOwner) {
+        final var existing = operatorServicePointApi.findServicePointById(raidAuRegistry2ServicePointId()).getBody();
+        assertThat(existing).isNotNull();
+
+        final var updateRequest = new ServicePointUpdateRequest()
+                .id(existing.getId())
+                .name(existing.getName())
+                .identifierOwner(identifierOwner)
+                .adminEmail(existing.getAdminEmail())
+                .techEmail(existing.getTechEmail())
+                .enabled(existing.getEnabled())
+                .appWritesEnabled(existing.getAppWritesEnabled())
+                .groupId(existing.getGroupId());
+
+        try {
+            operatorServicePointApi.updateServicePoint(existing.getId(), updateRequest);
+            fail("Expected 400 for identifierOwner \"%s\"".formatted(identifierOwner));
+        } catch (RaidApiValidationException e) {
+            assertThat(e.getStatus()).isEqualTo(400);
+            assertThat(e.getFailures()).extracting(ValidationFailure::getFieldId).containsExactly("identifierOwner");
+        }
+
+        final var stored = operatorServicePointApi.findServicePointById(existing.getId()).getBody();
+        assertThat(stored).isNotNull();
+        assertThat(stored.getIdentifierOwner()).isEqualTo(existing.getIdentifierOwner());
     }
 
     private HttpResponse<String> rawGet(final String path, final String token) throws Exception {

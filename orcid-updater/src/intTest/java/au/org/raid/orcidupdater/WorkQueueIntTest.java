@@ -70,7 +70,7 @@ class WorkQueueIntTest {
     private static final String EMBARGOED = "https://vocabularies.coar-repositories.org/access_rights/c_f1cf/";
 
     @Container
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16.8")
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>(TestImages.POSTGRES)
             .withDatabaseName("orcid_updater").withUsername("orcid_updater").withPassword("supersecret");
 
     @DynamicPropertySource

@@ -37,7 +37,6 @@ If any of these is missing or invalid, the app still starts. It shows an amber w
 
 | Setting | Type | What it does |
 |---|---|---|
-| `services.orcid` | URL | Address of the ORCID service used to look up ORCID iDs. |
 | `services.staticProd` | URL | Address of the production landing pages. The app reads `/api/all-handles.json` from it to find which environment a RAiD belongs to. |
 | `services.staticBase` | URL | Address of the landing pages for each environment. `{env}` is replaced with the environment name. The app reads `/raids/<handle>.json` from it. |
 | `app.orcid.placeholder` | text | Placeholder text in the ORCID and ISNI field. |
@@ -79,6 +78,7 @@ Leave out any of these and nothing breaks. A wrong value is ignored and named in
 |---|---|
 | `branding` and everything inside it, including `branding.default` and `branding.content` | Move `theme`, `header` and `footer` to the top level of the file and delete `branding`. The app shows a banner naming it until you do. |
 | A footer link with `"contact": true` | Remove it and use `supportEmail` instead. |
+| `services.orcid` | Delete it when convenient. The app no longer calls the central ORCID integration and ignores this setting. |
 
 Any other key in the file is ignored.
 

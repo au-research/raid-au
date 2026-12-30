@@ -103,7 +103,7 @@ const RelatedObjectItemView = memo(
               return (
                 <Grid container spacing={2} key={category.id}>
                   <DisplayItem
-                    label="Position"
+                    label="Category"
                     value={relatedObjectCategoryMappedValue}
                     width={6}
                   />

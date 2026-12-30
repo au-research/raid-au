@@ -8,11 +8,8 @@ interface ContributorWithStatus extends Contributor {
 
 export function OrcidButton({
   contributor,
-  orcidData,
 }: {
   contributor: ContributorWithStatus;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  orcidData: any;
 }) {
   // Define status constants
   const STATUS = {
@@ -35,9 +32,7 @@ export function OrcidButton({
 
   // Determine button label based on authentication status
   const buttonLabel = isAuthenticated
-    ? orcidData?.name
-      ? orcidData.name
-      : contributor.id
+    ? contributor.id
     : statusDisplayText[status] || "";
 
   return (

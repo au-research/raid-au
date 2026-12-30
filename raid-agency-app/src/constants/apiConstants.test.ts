@@ -11,7 +11,6 @@ import { API_CONSTANTS } from "./apiConstants";
 const mockConfig: Pick<RuntimeConfig, "apiBaseUrl" | "services" | "app"> = {
   apiBaseUrl: "https://api.test.raid.org.au",
   services: {
-    orcid: "https://orcid.test.raid.org.au",
     invite: "https://invite.test.raid.org.au",
     staticProd: "https://static.prod.raid.org.au",
     staticBase: "https://static.{env}.raid.org.au",
@@ -77,12 +76,6 @@ describe("API_CONSTANTS", () => {
       expect(API_CONSTANTS.RAID.RELATED_RAID_TITLE("10.25.1/abc", "demo")).toBe(
         "https://static.demo.raid.org.au/raids/10.25.1/abc.json"
       );
-    });
-  });
-
-  describe("ORCID", () => {
-    it("CONTRIBUTORS returns the correct URL", () => {
-      expect(API_CONSTANTS.ORCID.CONTRIBUTORS).toBe("https://orcid.test.raid.org.au/contributors");
     });
   });
 

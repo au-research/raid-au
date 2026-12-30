@@ -13,7 +13,7 @@ Re-run it on any Keycloak major upgrade before relying on the mechanism.
 ```
 
 Requires Docker, Python 3 (standard library only) and `openssl`. It starts
-`quay.io/keycloak/keycloak:26.6.2` in dev mode on port 8095 and a JWKS server on
+`quay.io/keycloak/keycloak:26.8.3` in dev mode on port 8095 and a JWKS server on
 port 8765, then removes both. Exit code 0 means every check behaved as expected.
 
 The fixture is created through the Admin REST API. The real implementation

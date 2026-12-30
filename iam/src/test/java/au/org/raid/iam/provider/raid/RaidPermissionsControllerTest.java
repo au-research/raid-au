@@ -21,6 +21,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -42,7 +43,7 @@ class RaidPermissionsControllerTest {
         lenient().when(session.getContext()).thenReturn(context);
         lenient().when(context.getRealm()).thenReturn(realm);
         lenient().when(session.getProvider(Cors.class)).thenReturn(keycloakCors);
-        lenient().when(keycloakCors.allowedOrigins(any(String[].class))).thenReturn(keycloakCors);
+        lenient().when(keycloakCors.checkAllowedOrigins(anyList())).thenReturn(keycloakCors);
         lenient().when(keycloakCors.allowedMethods(any(String[].class))).thenReturn(keycloakCors);
         lenient().when(keycloakCors.auth()).thenReturn(keycloakCors);
         lenient().when(keycloakCors.preflight()).thenReturn(keycloakCors);
@@ -333,6 +334,37 @@ class RaidPermissionsControllerTest {
         verify(keycloakCors).preflight();
     }
 
+    @Test
+    void getPermissionsPreflight_allowsAgencyAppOrigins() {
+        var controller = createAuthenticatedController();
+        controller.getPermissionsPreflight();
+        verify(keycloakCors).checkAllowedOrigins(RaidPermissionsController.ALLOWED_ORIGINS);
+        verify(keycloakCors).allowedMethods("GET");
+    }
+
+    @Test
+    void allowedOrigins_includeEveryAgencyAppEnvironment() {
+        assertThat(RaidPermissionsController.ALLOWED_ORIGINS, containsInAnyOrder(
+                "http://localhost:7080",
+                "https://app.test.raid.org.au",
+                "https://app3.test.raid.org.au",
+                "https://app.demo.raid.org.au",
+                "https://app3.demo.raid.org.au",
+                "https://app.stage.raid.org.au",
+                "https://app3.stage.raid.org.au",
+                "https://app.prod.raid.org.au"));
+    }
+
+    @Test
+    void addRaidAdminPreflight_allowsPostAndDeleteFromAgencyAppOrigins() {
+        var controller = createAuthenticatedController();
+        var response = controller.addRaidAdminPreflight();
+        assertThat(response.getStatus(), is(200));
+        verify(keycloakCors).checkAllowedOrigins(RaidPermissionsController.ALLOWED_ORIGINS);
+        verify(keycloakCors).allowedMethods("POST", "DELETE");
+        verify(keycloakCors).preflight();
+    }
+
     // --- getPermissions ---
 
     @Test
@@ -423,6 +455,7 @@ class RaidPermissionsControllerTest {
 
         var response = controller.getPermissions("u1");
         assertThat(response.getStatus(), is(200));
+        verify(keycloakCors).checkAllowedOrigins(RaidPermissionsController.ALLOWED_ORIGINS);
         assertThat(response.getEntity().toString(), containsString("\"userRaids\":[\"user/handle\"]"));
         assertThat(response.getEntity().toString(), containsString("\"adminRaids\":[\"admin/handle\"]"));
     }

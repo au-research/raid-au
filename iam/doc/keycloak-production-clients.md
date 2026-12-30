@@ -116,6 +116,12 @@ deliberately excluded from the S3 sync in
 `raido-v2-aws-private/.../codebuild/deploy-static-project.ts`, so it is managed
 out of band in the bucket rather than from the repository.
 
+Keycloak resets both service accounts to a fixed set of roles every time it
+starts. See [Service account role reset](keycloak-configuration.md#service-account-role-reset-every-boot)
+and `ServiceAccountRoleResetProvisioner.ALLOWED_ROLES` in
+`iam/src/main/java/au/org/raid/iam/provider/serviceaccount/`. The roles captured
+on 22 September 2026 are kept below as a record of the state before the reset.
+
 ### `static-page-client` — public records
 
 | Setting | Value |
@@ -123,7 +129,8 @@ out of band in the bucket rather than from the repository.
 | Public client | No |
 | Flows | Standard, Implicit, Direct access grants, Service account |
 | Redirect URIs | `https://app.prod.raid.org.au/*` |
-| Service account roles | `default-roles-raid`, `operator`, `raid-dumper`, `service-point-user` |
+| Service account roles (after the start-up reset) | `default-roles-raid`, `raid-dumper` |
+| Service account roles (captured 22 September 2026, before the reset) | `default-roles-raid`, `operator`, `raid-dumper`, `service-point-user` |
 
 **Code:** `raid-au/raid-agency-app-static/src/config/AppConfig.types.ts` declares
 `iamClientId` as the "Keycloak client ID for public data fetching";
@@ -137,7 +144,8 @@ client credentials.
 | Public client | No |
 | Flows | Standard, Service account |
 | Redirect URIs | `https://app.prod.raid.org.au/*` |
-| Service account roles | `default-roles-raid`, `group-admin`, `operator`, `raid-access-handler`, `raid-dumper`, `raid-upgrader`, `raid-user`, `service-point-user` |
+| Service account roles (after the start-up reset) | `default-roles-raid`, `raid-access-handler` |
+| Service account roles (captured 22 September 2026, before the reset) | `default-roles-raid`, `group-admin`, `operator`, `raid-access-handler`, `raid-dumper`, `raid-upgrader`, `raid-user`, `service-point-user` |
 
 **Code:** `AppConfig.types.ts` declares `raidDumperClientId` as the "Keycloak client
 ID for the raid-dumper (embargoed data)"; `scripts/fetch-embargoed-raids.js` and
@@ -145,7 +153,8 @@ ID for the raid-dumper (embargoed data)"; `scripts/fetch-embargoed-raids.js` and
 `SecurityConfig.RAID_ACCESS_HANDLER_ROLE` in the API service.
 
 Despite the name, this client is not the embargo-expiry Lambda. That is
-`access-handler`, below. The two are easy to confuse.
+`access-handler`, below. The two are easy to confuse. The start-up reset covers
+only `static-page-client` and `raid-access-handler`, not `access-handler`.
 
 ## Service clients
 
@@ -371,14 +380,16 @@ JIRA ticket.
    names it. An enabled operator-level credential with no identified consumer is
    worth either documenting or removing.
 
-3. **`raid-access-handler`'s service account is heavily over-privileged.** It holds
-   `group-admin`, `operator`, `raid-dumper`, `raid-upgrader`, `raid-user`,
-   `service-point-user` and `raid-access-handler` — seven roles for a job that only
-   needs to read embargoed records during a static site build. `operator` and
-   `group-admin` in particular are far beyond its purpose.
+3. **Resolved by the start-up reset.** `raid-access-handler`'s service account
+   held `group-admin`, `operator`, `raid-dumper`, `raid-upgrader`, `raid-user`,
+   `service-point-user` and `raid-access-handler`, seven roles for a job that only
+   needs to read embargoed records during a static site build. Keycloak now resets
+   it to `raid-access-handler` at every start. See
+   [Service account role reset](keycloak-configuration.md#service-account-role-reset-every-boot).
 
-4. **`static-page-client` also holds `operator`.** Same pattern, for a client that
-   only fetches public records.
+4. **Resolved by the start-up reset.** `static-page-client` held `operator` and
+   `service-point-user` as well as `raid-dumper`, for a client that only fetches
+   public records. Keycloak now resets it to `raid-dumper` at every start.
 
 5. **Two disabled `raid-cred-*` clients from RAID-877 remain in production.** See
    above.

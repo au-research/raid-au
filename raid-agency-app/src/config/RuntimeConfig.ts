@@ -20,7 +20,6 @@ export interface RuntimeConfig {
   };
   organisation: Organisation;
   services: {
-    orcid?: string;
     invite?: string;
     staticProd?: string;
     staticBase?: string;

@@ -303,6 +303,43 @@ describe("buildResearchProjectJsonLd conforms to the LinkML researchproject sche
     expectValid(buildResearchProjectJsonLd(raid));
   });
 
+  it("validates repeated Roles whose member nodes are references only (RAID-855)", () => {
+    const raid = minimalRaid();
+    raid.contributor = [
+      {
+        id: "https://orcid.org/0009-0003-5419-6248",
+        schemaUri: "https://orcid.org",
+        position: [
+          {
+            schemaUri: "https://vocabulary.raid.org",
+            id: "https://vocabulary.raid.org/contributor.position.schema/307",
+            startDate: "2024-01-01",
+          },
+        ],
+        role: [
+          { schemaUri: "https://credit.niso.org", id: "https://credit.niso.org/contributor-roles/data-curation/" },
+          { schemaUri: "https://credit.niso.org", id: "https://credit.niso.org/contributor-roles/investigation/" },
+        ],
+      },
+    ];
+    raid.organisation = [
+      {
+        id: "https://ror.org/04yx6dh41",
+        schemaUri: "https://ror.org",
+        role: [
+          { schemaUri: "https://vocabulary.raid.org", id: "https://vocabulary.raid.org/organisation.role.schema/185", startDate: "2024-01-01" },
+          { schemaUri: "https://vocabulary.raid.org", id: FUNDER_ORGANISATION_ROLE, startDate: "2024-02-01" },
+        ],
+      },
+    ];
+
+    const output = buildResearchProjectJsonLd(raid);
+    // Guard the fixture: at least one Role must be a bare reference.
+    const references = [...output.member, ...output.funder].filter((role) => role.member.identifier === undefined);
+    expect(references.length).toBeGreaterThan(0);
+    expectValid(output);
+  });
+
   it("validates a single-category related object (additionalType emitted as an array)", () => {
     const raid = minimalRaid();
     raid.relatedObject = [

@@ -7,6 +7,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.Network;
+import au.org.raid.iam.inttest.TestImages;
 import org.testcontainers.containers.PostgreSQLContainer;
 
 import java.util.UUID;
@@ -40,7 +41,7 @@ class HarvestClientTwoNodeEvictionIntegrationTest {
     static void startCluster() {
         jwks = JwksServer.start();
         network = Network.newNetwork();
-        postgres = new PostgreSQLContainer<>("postgres:16-alpine")
+        postgres = new PostgreSQLContainer<>(TestImages.POSTGRES)
                 .withNetwork(network).withNetworkAliases("postgres")
                 .withDatabaseName("keycloak").withUsername("keycloak").withPassword("keycloak");
         postgres.start();

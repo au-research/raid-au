@@ -37,7 +37,7 @@ describe("configuration reference lists the web app settings in the right table"
 
   it("checks the settings it means to", () => {
     expect(blocking.map((rule) => rule.path)).toContain("supportEmail");
-    expect(warningRequired.map((rule) => rule.path)).toContain("services.orcid");
+    expect(warningRequired.map((rule) => rule.path)).toContain("services.staticProd");
     expect(optionalRules.map((rule) => rule.path)).toContain("organisation.name");
   });
 

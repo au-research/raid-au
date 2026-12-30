@@ -34,7 +34,7 @@ class ContributorStatusResetMigrationTest {
 
     @Container
     private static final PostgreSQLContainer<?> POSTGRES =
-            new PostgreSQLContainer<>("postgres:16-alpine");
+            new PostgreSQLContainer<>(TestImages.POSTGRES);
 
     private static Flyway flyway(final String database, final String target) {
         return Flyway.configure()

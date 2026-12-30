@@ -19,7 +19,6 @@ For a quick table of the required and optional settings, see the [configuration 
   "environment": "{env}",
   "supportEmail": "support@example.org",
   "services": {
-    "orcid": "https://orcid.{env}.example.org",
     "staticProd": "https://static.prod.example.org",
     "staticBase": "https://static.{env}.example.org"
   },
@@ -36,9 +35,11 @@ This is the neutral layout. Copy [app-config.template.json](../../../raid-agency
 
 **Required to start the app:** `keycloak.url`, `keycloak.realm`, `keycloak.clientId`, `apiBaseUrl`, `environment`, `supportEmail`. `supportEmail` is the helpdesk address shown to people who need help, including in the banner that appears when branding cannot be loaded. If any is missing or invalid, the app shows an error banner instead of loading.
 
-**Required for full functionality:** `services.orcid`, `services.staticProd`, `services.staticBase`, `app.orcid.placeholder`, `app.orcid.helpText`. If any is missing or invalid, the app still loads and shows a warning banner under the header.
+**Required for full functionality:** `services.staticProd`, `services.staticBase`, `app.orcid.placeholder`, `app.orcid.helpText`. If any is missing or invalid, the app still loads and shows a warning banner under the header.
 
 URL fields must be absolute `http` or `https` URLs. See [Troubleshooting configuration banners](#troubleshooting-configuration-banners).
+
+**No longer used:** `services.orcid`. It pointed the app at the central ORCID integration, which the app no longer calls. The app ignores it, so an existing `app-config.json` that still has it keeps working, and you can remove it when convenient.
 
 **Optional fields:**
 - `services.invite`: omit if the invite feature is disabled

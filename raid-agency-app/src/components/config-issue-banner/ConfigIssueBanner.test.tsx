@@ -8,13 +8,13 @@ describe("ConfigIssueBanner", () => {
       render(
         <ConfigIssueBanner
           level="warning"
-          issues={{ missing: ["services.orcid", "app.orcid.placeholder"], invalid: [] }}
+          issues={{ missing: ["services.staticBase", "app.orcid.placeholder"], invalid: [] }}
         />
       );
 
       const banner = screen.getByRole("status");
       expect(banner).toHaveTextContent(
-        "Some configuration is missing: services.orcid, app.orcid.placeholder."
+        "Some configuration is missing: services.staticBase, app.orcid.placeholder."
       );
       expect(banner).toHaveTextContent(
         "Some features may not work as expected. Site administrators: update app-config.json and redeploy the release."
@@ -23,7 +23,7 @@ describe("ConfigIssueBanner", () => {
 
     it("fits on two lines: a headline naming the fields and a message", () => {
       const { container } = render(
-        <ConfigIssueBanner level="warning" issues={{ missing: ["services.orcid"], invalid: [] }} />
+        <ConfigIssueBanner level="warning" issues={{ missing: ["services.staticBase"], invalid: [] }} />
       );
 
       const content = container.querySelector(".notification-banner__content");
@@ -44,12 +44,12 @@ describe("ConfigIssueBanner", () => {
       render(
         <ConfigIssueBanner
           level="warning"
-          issues={{ missing: ["supportEmail"], invalid: ["services.orcid"] }}
+          issues={{ missing: ["supportEmail"], invalid: ["services.staticBase"] }}
         />
       );
 
       expect(screen.getByRole("status")).toHaveTextContent(
-        "Some configuration is missing: supportEmail. Invalid: services.orcid (not a valid URL)."
+        "Some configuration is missing: supportEmail. Invalid: services.staticBase (not a valid URL)."
       );
     });
 

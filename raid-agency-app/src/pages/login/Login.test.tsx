@@ -72,7 +72,7 @@ describe("Login", () => {
   });
 
   it("pauses on config warnings", () => {
-    renderLogin({ missing: ["services.orcid"], invalid: [] });
+    renderLogin({ missing: ["services.staticBase"], invalid: [] });
 
     expect(mockKeycloak.login).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Continue to log in" })).toBeInTheDocument();

@@ -17,7 +17,6 @@
   "environment": "dev",
   "supportEmail": "support@example.org",
   "services": {
-    "orcid": "https://orcid.example.org",
     "invite": "https://invite.example.org",
     "staticProd": "https://static.example.org",
     "staticBase": "https://static.{env}.example.org"

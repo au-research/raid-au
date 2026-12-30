@@ -1,59 +1,23 @@
 # ORCID Integration
 
-## Introduction
-At ORCID's request, RAiD has moved ORCID integration from registration agencies to the registration authority. This
-provide a more unified experience to the end user and make things easier to manage.
+Each registration agency that writes RAiDs to contributors' ORCID records runs its
+own [ORCID updater](../../orcid-updater/README.md). raid.org no longer runs a
+shared ORCID integration, and the API does not call one.
 
-## What's changed
-Previously the ORCID integration, which consists of a number of AWS Lambda handlers and TypeScript, or something
-functionally equivalent for those registration agencies that opted to do it themselves, would need to be deployed for
-each registration agency with separate credentials for each registration agencies. ORCID integration is now deployed to
-the raid.org AWS account with HTTP endpoints to manage ORCID authentication. The same components are used as before
-except they've been moved to the raid.org AWS account. As such extra authentication is required both for registration
-agencies to call the endpoints and for raid.org to patch affected raids after an ORCID has been authenticated.
+The API's part is small:
 
-```mermaid
+- After a RAiD is minted or saved, the API posts its handle to the agency's
+  updater (`POST {raid.orcid-integration.host}/raid-changes`, with the
+  `X-Api-Key` header). The call runs in the background once the save commits. A
+  failure is logged and the save still succeeds.
+- Contributor statuses live in the API's database. Only the updater changes
+  them, through `PUT /contributor/status`.
 
-sequenceDiagram
-    participant Client
-    box rgba(0,0,0,0.1) Registration Agency
-        participant API
-    end
-    box rgba(0,0,0,0.1) raid.org
-        participant findContributorByOrcid
-        participant raidUpdate
-        participant contributorWriter
-        participant orcidNotifier
-        participant orcidWriter
-        participant orcidOAuthListener
-    end
-    box rgba(0,0,0,0.1) orcid.org
-        participant ORCID API
-    end
-    
-    Client->>API: POST /raid
-    API->>findContributorByOrcid: POST https://orcid.raid.org/find-contributor-by-orcid: 
-    API->>raidUpdate: POST https://orcid.raid.org/raid-update
-    raidUpdate->>orcidNotifier: unauthenticated
-    orcidNotifier->>ORCID API: authentication request
-    ORCID API->>orcidOAuthListener: authenticated
-    orcidOAuthListener->>contributorWriter: update
-    contributorWriter->>API: PATCH /raid/{prefix}/{suffix}
-    raidUpdate->>orcidWriter: authenticated
-    orcidWriter->>ORCID API: update
+With `raid.orcid-integration.enabled` set to `false`, the default, the API makes
+no call to an updater.
 
-```
-Given that the RAiD API and the ORCID integration now reside in different systems, the RAiD API needs to authenticate
-with the ORCID integration and vice versa. Therefore raid.org will issue an API key to registration agencies and the
-registration agencies will need to issue a client id and client secret to raid.org.
+For more detail, see:
 
-### Registration Agency -> raid.org authentication
-Raid.org will issue an API key to registration agencies in order to authenticate with raid. The API key should be sent
-in an `x-api-key` header with every HTTP request to the ORCID integration endpoints.
-
-### raid.org -> Registration Agency authentication
-The registration agency will need to issue a client id and client secret to raid.org. These credentials will be used to
-request an access token which will be passed in the `Authorization` header. The credentials will need to have the
-`contributor-writer` role.
-
-
+- [How the RAiD app, API, ORCID updater and ORCID communicate](../../doc/architecture/orcid-updater-communication.md)
+- [ORCID integration settings](../../doc/reference/deployment-configuration.md#orcid-integration)
+- [ADR: a per-RA ORCID updater](../../doc/adr/2026-10-23_per-ra-orcid-updater.md)

@@ -62,7 +62,7 @@ class InvitationFlowIntTest {
     private static final String EMAIL = "researcher@example.edu";
 
     @Container
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16.8")
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>(TestImages.POSTGRES)
             .withDatabaseName("orcid_updater").withUsername("orcid_updater").withPassword("supersecret");
 
     @DynamicPropertySource

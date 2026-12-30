@@ -43,7 +43,7 @@ class ServicePointRenumberingMigrationTest {
 
     @Container
     private static final PostgreSQLContainer<?> POSTGRES =
-            new PostgreSQLContainer<>("postgres:16-alpine");
+            new PostgreSQLContainer<>(TestImages.POSTGRES);
 
     private static Connection connection() throws SQLException {
         return DriverManager.getConnection(
