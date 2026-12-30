@@ -28,6 +28,11 @@ import { createContext } from "react";
 import { useCodesContext } from "@/components/tree-view/context/CodesContext";
 import { CodeItem } from "../tree-view/context/CodesProvider";
 import { Loading } from "@/pages/loading";
+import {
+  createPendingInvitations,
+  type PendingInvitation,
+} from "@/contributor-invitations/pending-invitations";
+import { PendingInvitationsProvider } from "@/contributor-invitations/PendingInvitationsProvider";
 
 // Define JSON types locally since '@/types/json-types' is missing
 type JSONValue = string | number | boolean | null | JSONObject | JSONArray;
@@ -44,7 +49,8 @@ export const MetadataContext = createContext<{ [key: string]: { tooltip?: string
  * across all fields. Uses React Hook Form for state management.
  * 
  * @param {RaidCreateRequest|RaidDto} raidData - Initial form data
- * @param {Function} onSubmit - Handler called with validated form data
+ * @param {Function} onSubmit - Handler called with validated form data and the
+ *   contributor invitations the minter asked for (never part of the form data)
  * @param {boolean} isSubmitting - Whether form submission is in progress
  * @param {string} prefix - Prefix part of RAID identifier for routing
  * @param {string} suffix - Suffix part of RAID identifier for routing
@@ -59,7 +65,7 @@ export const RaidForm = memo(
     suffix,
   }: {
     raidData: RaidCreateRequest | RaidDto;
-    onSubmit: (data: RaidDto) => void;
+    onSubmit: (data: RaidDto, invitations: PendingInvitation[]) => void;
     isSubmitting: boolean;
     prefix: string;
     suffix: string;
@@ -75,6 +81,10 @@ export const RaidForm = memo(
       globalData,
       setSearchQueryState,
     } = useCodesContext();
+
+    // Contributor emails typed for invitations. Kept apart from the form values
+    // because those become the RAiD API request (RAID-977).
+    const [pendingInvitations] = useState(createPendingInvitations);
 
     const formConfig = formConfigService();
     const [formSchema, setFormSchema] = useState<JSONObject | null>(null);
@@ -103,9 +113,23 @@ export const RaidForm = memo(
       (data: RaidDto) => {
         // This function is called when the form is submitted
         // and all validations pass
-        onSubmit(data);
+        if (pendingInvitations.hasInvalid()) {
+          openErrorDialog({
+            title: "Invitation email not valid",
+            failures: [
+              "Enter a valid email address for each contributor invitation, or clear the field.",
+            ],
+          });
+          return;
+        }
+        onSubmit(
+          data,
+          pendingInvitations.forContributors(
+            (data.contributor ?? []).map((contributor) => contributor.id)
+          )
+        );
       },
-      [onSubmit]
+      [onSubmit, openErrorDialog, pendingInvitations]
     );
 
     useEffect(() => {
@@ -172,6 +196,7 @@ export const RaidForm = memo(
         <Loading />
       ) : (
         <MetadataContext.Provider value={metadata}>
+        <PendingInvitationsProvider value={pendingInvitations}>
         <FormProvider {...formMethods}>
           <form
             onSubmit={formMethods.handleSubmit(handleSubmit)}
@@ -311,6 +336,7 @@ export const RaidForm = memo(
             )}</pre>
           </form>
         </FormProvider>
+        </PendingInvitationsProvider>
       </MetadataContext.Provider>
       )
     );

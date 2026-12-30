@@ -17,7 +17,9 @@ import {
 } from "@mui/icons-material";
 import {Container, Stack} from "@mui/material";
 import {useMutation, useQuery} from "@tanstack/react-query";
-import {useEffect, useMemo} from "react";
+import {useEffect, useMemo, useRef} from "react";
+import {announceSave} from "@/contributor-invitations/send-invitations";
+import type {PendingInvitation} from "@/contributor-invitations/pending-invitations";
 import {useNavigate, useParams} from "react-router-dom";
 import {raidService} from "@/services/raid-service.ts";
 import { useSnackbar } from "@/components/snackbar/hooks/useSnackbar";
@@ -109,15 +111,28 @@ export const RaidEdit = () => {
     navigate,
   ]);
 
+  // Contributor emails for invitations. Held in a ref, not in the mutation
+  // variables, so the query cache never keeps them. Cleared once used.
+  const invitationsRef = useRef<PendingInvitation[]>([]);
+
   const updateMutation = useMutation({
     mutationFn: async (raid: RaidDto) => {
       return await raidService.update(raid, `${prefix}/${suffix}`)
     },
-    onSuccess: () => {
+    onSuccess: async () => {
+      const invitations = invitationsRef.current;
+      invitationsRef.current = [];
       navigate(`/raids/${prefix}/${suffix}`);
-      snackbar.openSnackbar(messages.raidUpdated, 3000, "success");
+
+      await announceSave({
+        savedMessage: messages.raidUpdated,
+        handle: `${prefix}/${suffix}`,
+        invitations,
+        openSnackbar: snackbar.openSnackbar,
+      });
     },
     onError: (error: Error) => {
+      invitationsRef.current = [];
       RaidFormErrorMessage(error, openErrorDialog);
     },
   });
@@ -127,7 +142,8 @@ export const RaidEdit = () => {
     [query.data]
   );
 
-  const handleSubmit = async (data: RaidDto) => {
+  const handleSubmit = async (data: RaidDto, invitations: PendingInvitation[] = []) => {
+    invitationsRef.current = invitations;
     updateMutation.mutate(raidRequest(data));
   };
 
