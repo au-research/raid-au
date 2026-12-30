@@ -92,9 +92,22 @@ Costs and risks:
   reads back will see a difference.
 * Stored RAiDs whose subjects use `/316` or `/317` change form. The
   migration that rewrites stored metadata must decide whether that counts
-  as a new RAiD version, since every metadata change normally does. The
-  prod distribution of subjects by schema must be checked before the
-  migration is written.
+  as a new RAiD version, since every metadata change normally does.
+
+Prod data (backup of 2026-09-28, 772 subjects on 478 RAiDs):
+
+| Schema | Subjects | RAiDs |
+|---|---|---|
+| 1 `linked.data.gov.au/def/anzsrc-for/2020` (inactive) | 380 | 327 |
+| 2 Library of Congress | 0 | 0 |
+| 3 `viewById/316` | 389 | 150 |
+| 4 `viewById/317` | 3 | 1 |
+
+Most prod RAiDs with FoR subjects already use the canonical URI, but it
+sits on an inactive schema, which is the fault RAID-126 was raised for.
+About 151 RAiDs would change form. The Library of Congress schema has no
+subjects, so making it inactive and removing its FoR codes affects no
+stored RAiD.
 * Until the standard changes, RAiD AU emits a `schemaUri` the published
   standard does not list. Other agencies harvesting RAiD AU records must
   accept it.
