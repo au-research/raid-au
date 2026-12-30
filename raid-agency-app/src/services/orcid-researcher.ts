@@ -12,6 +12,7 @@ export interface Invitation {
   raidTitle?: string | null;
   servicePointName?: string | null;
   clientName: string;
+  registrationAgencyName: string;
   contactEmail: string;
   expiresAt: string;
 }

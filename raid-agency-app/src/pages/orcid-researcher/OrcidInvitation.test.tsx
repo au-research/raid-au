@@ -19,6 +19,7 @@ const INVITATION = {
   raidTitle: "Reef survey",
   servicePointName: "Example University",
   clientName: "RAiD AU",
+  registrationAgencyName: "RAiD AU Registration Agency",
   contactEmail: "privacy@example.org",
   expiresAt: "2027-01-20T01:00:00Z",
 };
@@ -54,7 +55,9 @@ describe("OrcidInvitation", () => {
     expect(details).toHaveTextContent("Example University");
     expect(details).toHaveTextContent("0000-0002-1825-0097");
     expect(screen.getByText("RAiD AU")).toBeInTheDocument();
-    expect(screen.getByText(/privacy@example.org/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/RAiD AU Registration Agency at privacy@example.org/)
+    ).toBeInTheDocument();
   });
 
   it("works without a RAiD title or service point name", async () => {

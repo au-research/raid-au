@@ -150,8 +150,9 @@ export function OrcidInvitation() {
         </Button>
 
         <Typography variant="body2" color="text.secondary">
-          To ask for your stored data to be deleted, contact{" "}
-          {invitation.contactEmail}.
+          To ask a question, check that this invitation is genuine, or ask for
+          your stored data to be deleted, contact{" "}
+          {invitation.registrationAgencyName} at {invitation.contactEmail}.
         </Typography>
       </Stack>
     </ResearcherLayout>
