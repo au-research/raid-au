@@ -68,6 +68,67 @@ class SubjectValidatorTest {
     }
 
     @Test
+    @DisplayName("ANZSRC FoR concept scheme URI is accepted alongside viewById/316")
+    void noFailuresWithFieldsOfResearchConceptSchemeUri() {
+        final var forPrefix = "https://linked.data.gov.au/def/anzsrc-for/2020/";
+        final var subject = new Subject()
+                .id(forPrefix + "430106")
+                .schemaUri(SubjectSchemaURIEnum.HTTPS_LINKED_DATA_GOV_AU_DEF_ANZSRC_FOR_2020)
+                .keyword(List.of());
+
+        when(subjectTypeSchemaRepository.findAllActive()).thenReturn(List.of(
+                schema(1, "https://linked.data.gov.au/def/anzsrc-for/2020", forPrefix),
+                schema(3, "https://vocabs.ardc.edu.au/viewById/316", forPrefix)));
+        when(subjectTypeRepository.findByIdAndSchemaId("430106", 1)).thenReturn(Optional.of(new SubjectTypeRecord()));
+
+        assertThat(validationService.validate(List.of(subject)), empty());
+    }
+
+    @Test
+    @DisplayName("ANZSRC SEO concept scheme URI is accepted")
+    void noFailuresWithSocioEconomicObjectivesConceptSchemeUri() {
+        final var seoPrefix = "https://linked.data.gov.au/def/anzsrc-seo/2020/";
+        final var subject = new Subject()
+                .id(seoPrefix + "280123")
+                .schemaUri(SubjectSchemaURIEnum.HTTPS_LINKED_DATA_GOV_AU_DEF_ANZSRC_SEO_2020)
+                .keyword(List.of());
+
+        when(subjectTypeSchemaRepository.findAllActive()).thenReturn(List.of(
+                schema(5, "https://linked.data.gov.au/def/anzsrc-seo/2020", seoPrefix)));
+        when(subjectTypeRepository.findByIdAndSchemaId("280123", 5)).thenReturn(Optional.of(new SubjectTypeRecord()));
+
+        assertThat(validationService.validate(List.of(subject)), empty());
+    }
+
+    @Test
+    @DisplayName("An active schema with no id prefix fails the id rather than throwing")
+    void returnsIdFailureWhenActiveSchemaHasNoIdPrefix() {
+        final var subject = new Subject()
+                .id("https://linked.data.gov.au/def/anzsrc-for/2020/430106")
+                .schemaUri(SubjectSchemaURIEnum.HTTPS_LINKED_DATA_GOV_AU_DEF_ANZSRC_FOR_2020)
+                .keyword(List.of());
+
+        when(subjectTypeSchemaRepository.findAllActive()).thenReturn(List.of(
+                schema(1, "https://linked.data.gov.au/def/anzsrc-for/2020", null)));
+
+        assertThat(validationService.validate(List.of(subject)), is(List.of(
+                new ValidationFailure()
+                        .fieldId("subject[0].id")
+                        .errorType("invalidValue")
+                        .message("https://linked.data.gov.au/def/anzsrc-for/2020/430106 is not a valid id for schema https://linked.data.gov.au/def/anzsrc-for/2020")
+        )));
+        verifyNoInteractions(subjectTypeRepository);
+    }
+
+    private static SubjectTypeSchemaRecord schema(final int id, final String uri, final String idStartsWith) {
+        final var record = new SubjectTypeSchemaRecord();
+        record.setId(id);
+        record.setUri(uri);
+        record.setIdStartsWith(idStartsWith);
+        return record;
+    }
+
+    @Test
     void noFailuresIfSubjectBlockIsNull() {
         final List<ValidationFailure> validationFailures = validationService.validate(null);
         assertThat(validationFailures, empty());
@@ -179,13 +240,16 @@ class SubjectValidatorTest {
                 .keyword(List.of(new SubjectKeyword()));
 
         when(keywordValidator.validate(keyword,0,0)).thenReturn(Collections.emptyList());
-        // Return empty list so the schema URI is not in the allowed set, triggering "invalidValue"
-        when(subjectTypeSchemaRepository.findAllActive()).thenReturn(Collections.emptyList());
+        // /316 is not among the active schemas, triggering "invalidValue"
+        when(subjectTypeSchemaRepository.findAllActive()).thenReturn(List.of(
+                schema(5, "https://linked.data.gov.au/def/anzsrc-seo/2020", "https://linked.data.gov.au/def/anzsrc-seo/2020/"),
+                schema(1, "https://linked.data.gov.au/def/anzsrc-for/2020", "https://linked.data.gov.au/def/anzsrc-for/2020/")));
 
         final List<ValidationFailure> validationFailures = validationService.validate(Collections.singletonList(subject));
 
         assertThat(validationFailures.size(), is(1));
-        assertThat(validationFailures.get(0).getMessage(), is("must be https://vocabs.ardc.edu.au/viewById/316."));
+        assertThat(validationFailures.get(0).getMessage(), is(
+                "must be one of https://linked.data.gov.au/def/anzsrc-for/2020, https://linked.data.gov.au/def/anzsrc-seo/2020."));
         assertThat(validationFailures.get(0).getErrorType(), is("invalidValue"));
         assertThat(validationFailures.get(0).getFieldId(), is("subject[0].schemaUri"));
     }

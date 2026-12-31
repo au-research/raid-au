@@ -2,7 +2,6 @@ package au.org.raid.api.validator;
 
 import au.org.raid.api.repository.SubjectTypeRepository;
 import au.org.raid.api.repository.SubjectTypeSchemaRepository;
-import au.org.raid.api.util.SchemaValues;
 import au.org.raid.db.jooq.tables.records.SubjectTypeRecord;
 import au.org.raid.db.jooq.tables.records.SubjectTypeSchemaRecord;
 import au.org.raid.idl.raidv2.model.Subject;
@@ -11,6 +10,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -37,8 +37,9 @@ public class SubjectValidator {
 
         final var subjectTypeSchemaUris = new HashSet<>(subjectTypeSchemaMap.keySet());
 
-        final var subjectIdStartsWithMap = subjectTypeSchemaRecords.stream()
-                .collect(Collectors.toUnmodifiableMap(SubjectTypeSchemaRecord::getUri, SubjectTypeSchemaRecord::getIdStartsWith));
+        // HashMap, not toUnmodifiableMap: id_starts_with is nullable and toUnmodifiableMap rejects null values.
+        final var subjectIdStartsWithMap = new HashMap<String, String>();
+        subjectTypeSchemaRecords.forEach(r -> subjectIdStartsWithMap.put(r.getUri(), r.getIdStartsWith()));
 
         final var failures = new ArrayList<ValidationFailure>();
 
@@ -70,12 +71,13 @@ public class SubjectValidator {
             } else if (!subjectTypeSchemaUris.contains(subject.getSchemaUri().getValue())) {
                 final var failure = new ValidationFailure();
                 failure.setFieldId(String.format("subject[%d].schemaUri", subjectIndex));
-                failure.setMessage(String.format("must be %s.", SchemaValues.SUBJECT_SCHEMA_URI.getUri()));
+                failure.setMessage(String.format("must be one of %s.",
+                        String.join(", ", subjectTypeSchemaUris.stream().sorted().toList())));
                 failure.setErrorType(INVALID_VALUE_TYPE);
 
                 failures.add(failure);
             } else if (
-                    subject.getId() != null && !subject.getId().startsWith(subjectIdStartsWithMap.get(subject.getSchemaUri().getValue()))
+                    subject.getId() != null && !hasIdPrefix(subject.getId(), subjectIdStartsWithMap.get(subject.getSchemaUri().getValue()))
             ) {
                 final var failure = new ValidationFailure();
                 failure.setFieldId(String.format("subject[%d].id", subjectIndex));
@@ -111,5 +113,10 @@ public class SubjectValidator {
         });
 
         return failures;
+    }
+
+    /** An active schema with no id prefix cannot vouch for any id, so it fails closed. */
+    private static boolean hasIdPrefix(final String id, final String idStartsWith) {
+        return idStartsWith != null && id.startsWith(idStartsWith);
     }
 }
