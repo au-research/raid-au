@@ -2,8 +2,13 @@
  * Shared config loader for data-fetch scripts.
  *
  * Priority for non-secret values:
- *   1. public/app-config.json  (explicit runtime config)
- *   2. environment variables   (backwards-compat / CI overrides)
+ *   1. public/app-config.json  (explicit runtime config; the source of truth)
+ *   2. environment variables   (used only when the file does not set the value)
+ *
+ * If the file sets a value and the matching environment variable names a
+ * different one, the build stops (see configConflicts.js). The Astro pages read
+ * raidEnv, appUrl and siteUrl from the file, so the fetch scripts must not use
+ * a different value.
  *
  * siteUrl is intentionally excluded — only astro.config.mjs needs it and
  * reads it directly from public/app-config.json.
@@ -19,6 +24,7 @@
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import { config as dotenvConfig } from 'dotenv';
+import { describeConfigConflicts, findConfigConflicts } from './configConflicts.js';
 
 dotenvConfig();
 
@@ -32,6 +38,12 @@ export function loadAppConfig() {
     console.log('[config] Loaded public/app-config.json');
   } catch {
     console.log('[config] public/app-config.json not found — using environment variables');
+  }
+
+  const conflicts = findConfigConflicts(fileConfig, process.env);
+  if (conflicts.length > 0) {
+    console.error(describeConfigConflicts(conflicts));
+    process.exit(1);
   }
 
   return {

@@ -142,6 +142,10 @@ This file is also served at `/app-config.json` at runtime. Google Analytics IDs 
 
 `raidResolverUrl` is the global RAiD resolver. The landing page shows it above the title and copies it to the clipboard, joined with the handle (for example `https://raid.org/10.83338/831b5565`). It should be `https://raid.org/` for every agency, because `raid.org` redirects each handle to the agency's own landing page, so you can normally leave it out: if `raidResolverUrl` is omitted, it defaults to `https://raid.org/`. The trailing slash is optional. This key replaces the old `raidUrl`, which is now ignored (the build prints a notice if it is still in your file, and you can delete it). Like `raidEnv` and `siteUrl`, it is baked into the static HTML, so changing it needs a rebuild.
 
+#### The file is the source of truth
+
+The landing pages read `raidEnv`, `appUrl` and `siteUrl` straight from `public/app-config.json`, so the file decides which environment a build is for. A pipeline may also set these variables for the same values: `API_ENDPOINT`, `IAM_ENDPOINT`, `IAM_CLIENT_ID`, `RAID_DUMPER_CLIENT_ID` and `RAID_ENV`. They are optional, and the file wins when it sets a value. If a variable is set and names a different value from the file, `npm run build` stops and prints each key, the file value and the variable value. This catches the wrong file being used, for example the committed demo file in a build for another environment. A trailing slash or surrounding spaces do not count as a difference. Fix it by copying the environment's `app-config.json` into `public/` or by correcting the variable.
+
 ### `.env` (secrets only)
 
 ```env
